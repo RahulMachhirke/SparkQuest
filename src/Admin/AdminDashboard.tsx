@@ -67,14 +67,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<TabType>('room');
 
-  const copySql = () => {
-    navigator.clipboard.writeText(SUPABASE_SCHEMA_SQL);
-    setCopiedSql(true);
-    setTimeout(() => setCopiedSql(false), 2000);
-  };
-
-  const isSupabaseActive = !SUPABASE_URL.includes('your-project');
-
   return (
     <div className="w-full max-w-6xl mx-auto px-4 py-6 space-y-6">
       {/* Top Admin Navigation Header */}
