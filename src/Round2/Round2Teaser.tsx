@@ -18,13 +18,11 @@ export const Round2Teaser: React.FC<Round2TeaserProps> = ({ onBack }) => {
       </button>
 
       {/* Round 2 Card */}
-      <div className="bg-[#023047]/95 border-2 border-[#219EBC]/40 rounded-3xl p-6 sm:p-10 backdrop-blur-md shadow-2xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-72 h-72 bg-[#219EBC]/15 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20"></div>
-
-        <div className="flex items-center justify-between pb-6 border-b border-white/10 mb-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono font-bold tracking-wider uppercase bg-[#FFB703]/20 text-[#FFB703] border border-[#FFB703]/30">
-            <Sparkles className="w-3.5 h-3.5" />
-            Stage 2 Preview
+      <div className="bg-[#023047] border-2 border-[#219EBC]/50 rounded-xl p-6 sm:p-8 shadow-[6px_6px_0px_#011826] relative">
+        <div className="flex items-center justify-between pb-5 border-b border-white/10 mb-6">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded text-xs font-mono font-bold tracking-wider uppercase bg-[#FFB703]/15 text-[#FFB703] border border-[#FFB703]/40">
+            <Code2 className="w-3.5 h-3.5" />
+            STAGE 02 // BUG HUNT
           </div>
           <div className="flex items-center gap-2 text-xs font-mono text-amber-400 bg-amber-950/60 border border-amber-500/40 px-3 py-1 rounded-full">
             <Lock className="w-3.5 h-3.5" />

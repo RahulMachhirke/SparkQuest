@@ -251,7 +251,7 @@ export function useCompetitionStore() {
     updateTeams(updated);
   };
 
-  // Reset all teams' scores
+  // Reset all teams' scores (keeps online status)
   const resetAllScores = () => {
     const updated = teams.map((t) => ({
       ...t,
@@ -262,6 +262,25 @@ export function useCompetitionStore() {
       completedAt: null
     }));
     updateTeams(updated);
+  };
+
+  // Master Reset Everything: resets scores, leaderboard, online sessions, and round state to initial
+  const resetEverything = () => {
+    const updatedTeams = teams.map((t) => ({
+      ...t,
+      round1Score: 0,
+      manualAdjustment: 0,
+      totalScore: 0,
+      timeTakenSec: 0,
+      completedAt: null,
+      isOnline: false
+    }));
+    updateTeams(updatedTeams);
+    updateCompState({
+      currentRound: 1,
+      round1Status: 'waiting',
+      activeQuestionIndex: 0
+    });
   };
 
   // Team CRUD operations
@@ -327,13 +346,24 @@ export function useCompetitionStore() {
     updateQuestions(INITIAL_QUESTIONS);
   };
 
-  // Current logged in team
-  const loginTeam = (teamId: string) => {
+  // Current logged in team (enforces single-device session lock)
+  const loginTeam = (teamId: string): { ok: boolean; error?: string } => {
+    const target = teams.find((t) => t.id === teamId);
+    if (!target) {
+      return { ok: false, error: 'Team not found.' };
+    }
+    if (target.isOnline) {
+      return {
+        ok: false,
+        error: 'This team is already signed in on another device. Only one active session per team is permitted.'
+      };
+    }
     setCurrentTeamId(teamId);
     localStorage.setItem(STORAGE_KEYS.CURRENT_TEAM, teamId);
     // Mark as online in team list
-    const updated = teams.map((t) => t.id === teamId ? { ...t, isOnline: true } : t);
+    const updated = teams.map((t) => (t.id === teamId ? { ...t, isOnline: true } : t));
     updateTeams(updated);
+    return { ok: true };
   };
 
   const logoutTeam = () => {
@@ -363,6 +393,7 @@ export function useCompetitionStore() {
     adjustTeamScore,
     resetTeamScore,
     resetAllScores,
+    resetEverything,
     addTeam,
     editTeam,
     deleteTeam,

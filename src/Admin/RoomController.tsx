@@ -20,6 +20,7 @@ interface RoomControllerProps {
   onResetRound1: () => void;
   onEndRound1: () => void;
   onResetAllScores: () => void;
+  onResetEverything: () => void;
 }
 
 export const RoomController: React.FC<RoomControllerProps> = ({
@@ -28,7 +29,8 @@ export const RoomController: React.FC<RoomControllerProps> = ({
   onLaunchRound1,
   onResetRound1,
   onEndRound1,
-  onResetAllScores
+  onResetAllScores,
+  onResetEverything
 }) => {
   const isLive = compState.round1Status === 'live';
   const isWaiting = compState.round1Status === 'waiting';
@@ -117,10 +119,23 @@ export const RoomController: React.FC<RoomControllerProps> = ({
 
             <button
               onClick={handleReset}
-              className="px-4 py-3.5 rounded-xl font-mono text-xs text-slate-300 hover:text-white bg-[#011826] hover:bg-[#011826]/80 border border-white/10 flex items-center gap-2 cursor-pointer transition-all"
+              className="px-4 py-3.5 rounded-lg font-mono text-xs text-slate-300 hover:text-white bg-[#011826] hover:bg-[#011826]/80 border border-white/15 flex items-center gap-2 cursor-pointer transition-all"
             >
               <RotateCcw className="w-4 h-4 text-[#8ECAE6]" />
               <span>Reset Arena to Waiting</span>
+            </button>
+
+            <button
+              onClick={() => {
+                if (window.confirm('MASTER RESET: Reset all scores to 0, clear leaderboard, sign out all teams, and reset Round 1 to Waiting?')) {
+                  onResetEverything();
+                }
+              }}
+              className="px-4 py-3.5 rounded-lg font-mono font-bold text-xs text-rose-300 hover:text-white bg-rose-950/60 hover:bg-rose-600 border border-rose-500/40 flex items-center gap-2 cursor-pointer transition-all"
+              title="Reset scores, leaderboard, sessions, and round state for fresh testing"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Reset Everything</span>
             </button>
           </div>
         </div>
@@ -169,15 +184,15 @@ export const RoomController: React.FC<RoomControllerProps> = ({
                   </div>
 
                   <span
-                    className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full ${
+                    className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded uppercase ${
                       hasFinished
                         ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                        : isLive
+                        : team.isOnline
                         ? 'bg-[#FFB703]/20 text-[#FFB703] border border-[#FFB703]/40'
-                        : 'bg-slate-700 text-slate-300'
+                        : 'bg-slate-800 text-slate-400 border border-white/10'
                     }`}
                   >
-                    {hasFinished ? 'COMPLETED' : isLive ? 'IN PROGRESS' : 'WAITING'}
+                    {hasFinished ? 'COMPLETED' : team.isOnline ? 'WAITING' : 'NOT JOINED'}
                   </span>
                 </div>
 

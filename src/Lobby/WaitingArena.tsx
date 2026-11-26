@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { Team } from '../types';
 import { soundEngine } from '../lib/sound';
-import { 
-  Radio, 
-  Volume2, 
-  Users, 
-  Clock, 
-  Zap, 
-  CheckCircle2, 
+import {
+  Radio,
+  Volume2,
+  Users,
+  Clock,
+  Zap,
+  CheckCircle2,
   AlertTriangle,
   Award,
   Sparkles,
@@ -142,7 +142,6 @@ export const WaitingArena: React.FC<WaitingArenaProps> = ({ currentTeam, allTeam
             </span>
           </div>
           <div className="text-xs text-slate-400 font-mono">
-            Synchronized via Supabase Realtime
           </div>
         </div>
 
@@ -152,11 +151,10 @@ export const WaitingArena: React.FC<WaitingArenaProps> = ({ currentTeam, allTeam
             return (
               <div
                 key={team.id}
-                className={`p-3 rounded-xl border flex items-center justify-between text-xs transition-all ${
-                  isMe
+                className={`p-3 rounded-xl border flex items-center justify-between text-xs transition-all ${isMe
                     ? 'bg-[#011826] border-[#FFB703] shadow-md ring-1 ring-[#FFB703]/50'
                     : 'bg-[#011826]/60 border-[#219EBC]/20'
-                }`}
+                  }`}
               >
                 <div className="flex items-center gap-2.5 truncate">
                   <span className="text-lg">{team.avatar}</span>
@@ -170,8 +168,17 @@ export const WaitingArena: React.FC<WaitingArenaProps> = ({ currentTeam, allTeam
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-shrink-0">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-                  <span className="text-[10px] font-mono text-emerald-400">READY</span>
+                  {team.isOnline || isMe ? (
+                    <>
+                      <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
+                      <span className="text-[10px] font-mono text-emerald-400 font-bold">READY</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="w-2 h-2 rounded-full bg-slate-600"></span>
+                      <span className="text-[10px] font-mono text-slate-400">NOT JOINED</span>
+                    </>
+                  )}
                 </div>
               </div>
             );

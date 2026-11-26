@@ -34,6 +34,7 @@ export const App: React.FC = () => {
     adjustTeamScore,
     resetTeamScore,
     resetAllScores,
+    resetEverything,
     addTeam,
     editTeam,
     deleteTeam,
@@ -131,6 +132,7 @@ export const App: React.FC = () => {
             onResetRound1={resetRound1}
             onEndRound1={endRound1}
             onResetAllScores={resetAllScores}
+            onResetEverything={resetEverything}
             onAdjustScore={adjustTeamScore}
             onResetTeamScore={resetTeamScore}
             onUpdateTeams={updateTeams}
@@ -284,12 +286,20 @@ export const App: React.FC = () => {
                         Thank you for competing! Organizers are verifying final standings and score adjustments.
                       </p>
                     </div>
-                    <button
-                      onClick={() => setParticipantView('leaderboard')}
-                      className="px-6 py-3.5 rounded-xl font-bold font-mono text-xs uppercase bg-[#219EBC] hover:bg-[#8ECAE6] text-[#011826] transition-all cursor-pointer shadow-lg"
-                    >
-                      View Live Standings
-                    </button>
+                    <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+                      <button
+                        onClick={() => setParticipantView('leaderboard')}
+                        className="w-full sm:w-auto px-6 py-3.5 rounded-lg font-bold font-mono text-xs uppercase bg-[#219EBC] hover:bg-[#8ECAE6] text-[#011826] border-b-4 border-[#023047] transition-all cursor-pointer"
+                      >
+                        View Live Standings
+                      </button>
+                      <button
+                        onClick={() => setParticipantView('round2')}
+                        className="w-full sm:w-auto px-6 py-3.5 rounded-lg font-bold font-mono text-xs uppercase bg-[#FB8500] hover:bg-[#FFB703] text-[#011826] border-b-4 border-[#023047] transition-all cursor-pointer"
+                      >
+                        Proceed to Round 2 Arena →
+                      </button>
+                    </div>
                   </div>
                 )}
               </>

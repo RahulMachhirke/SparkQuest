@@ -5,7 +5,7 @@ import { LogIn, Users, ShieldCheck, Sparkles, Building2, AlertCircle, Hash } fro
 
 interface TeamLoginProps {
   teams: Team[];
-  onLogin: (teamId: string) => void;
+  onLogin: (teamId: string) => { ok: boolean; error?: string };
 }
 
 export const TeamLogin: React.FC<TeamLoginProps> = ({ teams, onLogin }) => {
@@ -99,9 +99,13 @@ export const TeamLogin: React.FC<TeamLoginProps> = ({ teams, onLogin }) => {
       return;
     }
 
-    // Success!
+    const res = onLogin(targetTeam.id);
+    if (!res.ok) {
+      setError(res.error || 'This team is already signed in on another device.');
+      soundEngine.wrong();
+      return;
+    }
     soundEngine.correct();
-    onLogin(targetTeam.id);
   };
 
   const activeTeamObj = teams.find((t) => t.id === selectedTeamId);
@@ -110,8 +114,8 @@ export const TeamLogin: React.FC<TeamLoginProps> = ({ teams, onLogin }) => {
     <div className="w-full max-w-xl mx-auto px-4 py-8">
       {/* Contest Banner */}
       <div className="text-center mb-8">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono font-bold tracking-wider uppercase mb-3 bg-[#023047] text-[#8ECAE6] border border-[#219EBC]/30">
-          <Sparkles className="w-3.5 h-3.5 text-[#FFB703]" />
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded text-xs font-mono font-bold tracking-wider uppercase mb-3 bg-[#023047] text-[#8ECAE6] border border-[#219EBC]/40">
+          <Hash className="w-3.5 h-3.5 text-[#FFB703]" />
           Technospark 2026 • PCCOER Ravet
         </div>
         <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
