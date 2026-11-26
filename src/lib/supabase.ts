@@ -5,13 +5,13 @@ import { Team, Question, CompetitionState } from '../types';
  * Supabase Client & Real-time Synchronization
  * Paste your Supabase project URL and anon public key here:
  */
-export const SUPABASE_URL = "https://your-project.supabase.co";
-export const SUPABASE_ANON_KEY = "your-anon-key";
+export const SUPABASE_URL = "https://hhkzypvmpnqonhxmvudm.supabase.co";
+export const SUPABASE_ANON_KEY = "sb_publishable_sa4uPhuLv3LyiQmccSKUbg_ucyzTGtY";
 
-const isSupabaseConfigured = 
-  SUPABASE_URL.startsWith('https://') && 
+const isSupabaseConfigured =
+  SUPABASE_URL.startsWith('https://') &&
   !SUPABASE_URL.includes('your-project') &&
-  SUPABASE_ANON_KEY !== 'your-anon-key';
+  (SUPABASE_ANON_KEY as string) !== 'your-anon-key';
 
 export const supabase = isSupabaseConfigured
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
