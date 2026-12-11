@@ -346,7 +346,7 @@ function QuestionCard({
           else if (reveal) cls += isSel ? ' chosen' : ' dim';
           else if (isSel) cls += ' chosen';
           return (
-            <button key={i} type="button" className={cls} onClick={() => pick(i)} disabled={locked || paused || leftMs <= 0} aria-pressed={isSel}>
+            <button key={i} type="button" className={cls} onClick={() => pick(i)} disabled={locked || paused || leftMs <= 0} aria-pressed={isSel} aria-label={`${KEYS[i]}: ${opt}${key ? (isKey ? ' (correct answer)' : isSel ? ' (your answer, wrong)' : '') : ''}`}>
               <span className="quiz-key mono">{KEYS[i]}</span>
               <span className="grow">{opt}</span>
               {multi && !reveal && (isSel ? <CheckSquare className="quiz-tick" /> : <Square className="quiz-tick faint" />)}

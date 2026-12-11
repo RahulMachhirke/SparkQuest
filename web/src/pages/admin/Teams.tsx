@@ -54,7 +54,7 @@ export default function Teams() {
     if (resetExisting) {
       const c = await confirm({
         title: `Reset passwords for ${ids.length} team${ids.length === 1 ? '' : 's'}?`,
-        body: 'Every member gets a new password and their current sessions end. Old slips stop working.',
+        body: 'Each team gets a new password for its team login and is signed out everywhere. Old slips stop working.',
         confirm: 'Reset and generate',
         danger: true,
       });
@@ -71,7 +71,7 @@ export default function Teams() {
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const counts: Record<string, number> = {};
   for (const t of teams) counts[t.status] = (counts[t.status] ?? 0) + 1;
-  const missing = teams.filter((t) => t.status === 'verified' && t.members.some((m: any) => !m.hasCredentials));
+  const missing = teams.filter((t) => t.status === 'verified' && !t.login?.hasCredentials);
 
   return (
     <div className="stack" style={{ gap: 20 }}>
@@ -91,7 +91,7 @@ export default function Teams() {
 
       {staff && missing.length > 0 && (
         <Banner kind="warn">
-          <span className="grow">{missing.length} verified team{missing.length === 1 ? ' has' : 's have'} members without a password.</span>
+          <span className="grow">{missing.length} verified team{missing.length === 1 ? ' has' : 's have'} no team password yet.</span>
           <button className="btn sm accent" onClick={() => issue(missing.map((t) => t.id), false)}><KeyRound /> Generate their credentials</button>
         </Banner>
       )}
@@ -116,7 +116,7 @@ export default function Teams() {
               <thead>
                 <tr>
                   {staff && <th style={{ width: 36 }}><input type="checkbox" aria-label="Select all" checked={sel.size === shown.length && shown.length > 0} onChange={(e) => setSel(e.target.checked ? new Set(shown.map((t) => t.id)) : new Set())} /></th>}
-                  <th>Code</th><th>Team</th><th>Members</th><th>Fee</th><th>Status</th><th>Online</th>
+                  <th>Code</th><th>Team</th><th>Login</th><th>Members</th><th>Fee</th><th>Status</th><th>Online</th>
                 </tr>
               </thead>
               <tbody>
@@ -125,7 +125,8 @@ export default function Teams() {
                     {staff && <td><input type="checkbox" aria-label={`Select ${t.name}`} checked={sel.has(t.id)} onChange={() => toggle(t.id)} /></td>}
                     <td className="mono">{t.code}</td>
                     <td><strong>{t.name}</strong><div className="xs muted">{t.college}{t.isHostCollege ? ' · host' : ''}</div></td>
-                    <td className="small">{t.members.map((m: any) => <div key={m.id}>{m.name} <span className="mono xs muted">{m.username}</span>{!m.hasCredentials && <span className="xs" style={{ color: 'var(--warn)' }}> · no password</span>}</div>)}</td>
+                    <td className="small nowrap"><span className="mono">{t.login?.username ?? '—'}</span>{t.login && !t.login.hasCredentials && <div className="xs" style={{ color: 'var(--warn)' }}>no password</div>}</td>
+                    <td className="small">{t.members.map((m: any) => <div key={m.id}>{m.name}{m.isLeader && <span className="xs muted"> · lead</span>}</div>)}</td>
                     <td className="small nowrap">
                       <span className="mono">₹{t.feeAmount}</span>{' '}
                       {staff ? (
@@ -369,8 +370,8 @@ function CredentialSlips({ creds, onClose }: { creds: Creds; onClose: () => void
   const withPw = creds.filter((t) => t.members.length > 0);
   const csv = useMemo(() => {
     const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-    const lines = ['team_code,team_name,member,username,password'];
-    for (const t of withPw) for (const m of t.members) lines.push([t.teamCode, t.teamName, m.name, m.username, m.password].map(esc).join(','));
+    const lines = ['team_code,team_name,username,password'];
+    for (const t of withPw) for (const m of t.members) lines.push([t.teamCode, t.teamName, m.username, m.password].map(esc).join(','));
     return lines.join('\n') + '\n';
   }, [withPw]);
   const close = async () => {
@@ -399,14 +400,14 @@ function CredentialSlips({ creds, onClose }: { creds: Creds; onClose: () => void
             </header>
             <h3>{t.teamName}</h3>
             <table>
-              <thead><tr><th>Member</th><th>Username</th><th>Password</th></tr></thead>
+              <thead><tr><th>Team login</th><th>Password</th></tr></thead>
               <tbody>
                 {t.members.map((m) => (
-                  <tr key={m.username}><td>{m.name}</td><td className="mono">{m.username}</td><td className="mono"><strong>{m.password}</strong></td></tr>
+                  <tr key={m.username}><td className="mono">{m.username}</td><td className="mono"><strong>{m.password}</strong></td></tr>
                 ))}
               </tbody>
             </table>
-            <footer>Sign in at <span className="mono">{loginUrl}</span> · Each member uses their own login. Keep this slip private.</footer>
+            <footer>Sign in at <span className="mono">{loginUrl}</span> · One login for the whole team; signing in on another device signs out the first. Keep this slip private.</footer>
           </article>
         ))}
       </div>

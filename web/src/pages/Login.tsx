@@ -38,7 +38,7 @@ export default function Login() {
         <div>
           <p className="hero-kicker">Technospark Club · Department of IT · PCCOER, Ravet</p>
           <h1 className="auth-title">Sign in to<br />the arena.</h1>
-          <p className="auth-copy">Use the username and password on your team’s credential slip. Organisers and evaluators use their staff accounts.</p>
+          <p className="auth-copy">Use your team’s login from the credential slip (one per team, for example anv007). Organisers and evaluators use their staff accounts.</p>
         </div>
         <p className="hero-tag">Ignite the impossible.</p>
       </div>
@@ -51,7 +51,7 @@ export default function Login() {
         </div>
         <div className="field">
           <label htmlFor="u">Username</label>
-          <input id="u" className="input mono" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} placeholder="anv007-2" required />
+          <input id="u" className="input mono" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} placeholder="anv007" required />
         </div>
         <div className="field">
           <label htmlFor="p">Password</label>

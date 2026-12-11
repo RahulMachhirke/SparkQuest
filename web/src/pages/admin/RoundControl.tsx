@@ -5,6 +5,7 @@ import { api, errorMessage } from '../../lib/api';
 import { useResource } from '../../lib/live';
 import { Banner, Countdown, ErrorState, Loading, RoundStatus, useConfirm, useToast } from '../../components/ui';
 import { LANG_LABEL, clock, time } from '../../lib/format';
+import { QuestionBank, QuizConfig, QuizMonitor } from './QuizAdmin';
 
 const ACTION: Record<string, { label: string; confirm?: string; danger?: boolean }> = {
   schedule: { label: 'Mark scheduled' },
@@ -94,6 +95,9 @@ export default function RoundControl() {
       )}
 
       {r.kind === 'code' && <CodeConfig r={r} onSaved={reload} />}
+      {r.kind === 'quiz' && <QuizConfig r={r} onSaved={reload} />}
+      {r.kind === 'quiz' && <QuizMonitor r={r} />}
+      {r.kind === 'quiz' && <QuestionBank r={r} />}
 
       {problems.data && (
         <section className="panel">

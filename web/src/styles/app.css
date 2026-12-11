@@ -714,3 +714,17 @@ pre.block.err-block { background: var(--err-bg); border-color: color-mix(in srgb
   .quiz-bar span, .quiz-opt { transition: none; }
   .quiz-reveal { animation: none; }
 }
+.quiz-mini { display: inline-block; width: 90px; height: 6px; margin-right: 8px; vertical-align: middle; border-radius: 999px; background: var(--sunken); border: 1px solid var(--line); overflow: hidden; }
+.quiz-mini span { display: block; height: 100%; background: var(--accent); }
+.table tr.muted td { color: var(--ink-3); }
+
+/* Leaderboard podium (top three) */
+.podium { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); }
+.podium-card { display: flex; flex-direction: column; gap: 4px; padding: var(--s4) var(--s5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-3); box-shadow: var(--shadow-1); }
+.podium-card.place-1 { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), var(--surface) 70%); }
+.podium-rank { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-3); }
+.podium-rank svg { width: 15px; height: 15px; }
+.podium-card.place-1 .podium-rank { color: var(--accent-text); }
+.podium-card strong { font-size: var(--fs-lg); }
+.podium-total { margin-top: var(--s2); font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -0.02em; }
+@media (max-width: 640px) { .podium { grid-template-columns: 1fr; } }

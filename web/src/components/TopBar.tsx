@@ -61,7 +61,8 @@ export function TopBar({ crumb, nav, right }: { crumb?: string; nav?: { to: stri
       <ThemeToggle />
       {user && (
         <div className="row small">
-          <span className="muted nowrap">{team ? <><span className="mono">{team.code}</span> · {team.name} · </> : null}{user.displayName}</span>
+          {/* One login per team: the team account's display name is the team name, so show it once. */}
+          <span className="muted nowrap">{team ? <><span className="mono">{team.code}</span> · {team.name}{user.displayName !== team.name ? ` · ${user.displayName}` : ''}</> : user.displayName}</span>
           <button className="btn ghost sm" onClick={() => logout().then(() => (location.href = '/login'))} title="Sign out">
             <LogOut /> <span className="sr-only">Sign out</span>
           </button>
