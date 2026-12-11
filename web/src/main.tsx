@@ -29,7 +29,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="/app" element={<RequireRole roles={['participant']}><Dashboard /></RequireRole>} />
                 <Route path="/app/round/:key" element={<RequireRole roles={['participant']}><RoundPage /></RequireRole>} />
                 <Route path="/app/leaderboard" element={<RequireRole roles={['participant']}><LeaderboardPage /></RequireRole>} />
-                <Route path="/admin/*" element={<RequireRole roles={['admin', 'organiser', 'evaluator']}><AdminApp /></RequireRole>} />
+                <Route path="/admin/*" element={<RequireRole roles={['admin']}><AdminApp /></RequireRole>} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </Suspense>

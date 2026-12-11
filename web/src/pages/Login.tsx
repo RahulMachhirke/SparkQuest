@@ -41,7 +41,7 @@ export default function Login() {
         <div>
           <p className="hero-kicker">Technospark Club · Department of IT · PCCOER, Ravet</p>
           <h1 className="auth-title">Sign in to<br />the arena.</h1>
-          <p className="auth-copy">Use your team’s login from the credential slip (one per team, for example anv007). Organisers and evaluators use their staff accounts.</p>
+          <p className="auth-copy">Use your team’s login from the credential slip (one per team, for example anv007). Event staff use their admin accounts.</p>
         </div>
         <p className="hero-tag">Ignite the impossible.</p>
       </div>
@@ -64,7 +64,7 @@ export default function Login() {
         <button className="btn primary lg" type="submit" disabled={busy || !username || !password}>
           {busy && <Spinner label="Signing in" />} Sign in
         </button>
-        <p className="hint">Lost your slip? Ask the help desk — organisers can reset a member’s password.</p>
+        <p className="hint">Lost your slip? Ask the help desk — an admin can reset your team’s password.</p>
       </form>
       </div>
     </div>

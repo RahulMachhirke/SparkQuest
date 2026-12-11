@@ -55,8 +55,7 @@ export async function createHarness(opts: { teams?: number } = {}): Promise<Harn
   const teams = await seedTeams(ctx, opts.teams ?? 4, { verify: true, password: PASSWORD });
   await ensureStaff(ctx, [
     { username: 'admin', name: 'Admin', role: 'admin', password: PASSWORD },
-    { username: 'organiser', name: 'Organiser', role: 'organiser', password: PASSWORD },
-    { username: 'evaluator', name: 'Evaluator', role: 'evaluator', password: PASSWORD },
+    { username: 'admin2', name: 'Second Admin', role: 'admin', password: PASSWORD },
   ]);
   const app = await buildApp(ctx);
 
@@ -94,7 +93,7 @@ export async function createHarness(opts: { teams?: number } = {}): Promise<Harn
 
 export const key = () => randomUUID();
 
-/** Confirm settings + round config, ready and start a round as organiser. */
+/** Confirm settings + round config, ready and start a round as admin. */
 export async function startRound(org: Client, roundKey: string, configPatch: Record<string, unknown> = {}) {
   await org.post('/api/admin/config/confirm');
   let r = await org.get(`/api/admin/rounds/${roundKey}`);

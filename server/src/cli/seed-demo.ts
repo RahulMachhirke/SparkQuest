@@ -37,8 +37,6 @@ if (n === 0) {
 }
 await ensureStaff(ctx, [
   { username: 'admin', name: 'Demo Admin', role: 'admin', password },
-  { username: 'organiser', name: 'Demo Organiser', role: 'organiser', password },
-  { username: 'evaluator', name: 'Demo Evaluator', role: 'evaluator', password },
 ]);
-console.log(`Staff: admin / organiser / evaluator — password: ${password}`);
+console.log(`Admin: admin — password: ${password}`);
 await ctx.sql.end();

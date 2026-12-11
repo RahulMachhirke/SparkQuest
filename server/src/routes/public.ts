@@ -49,7 +49,7 @@ export async function publicRoutes(api: FastifyInstance, ctx: Ctx) {
       prizes: c.prizes,
       spectatorEnabled: c.leaderboard.spectatorEnabled,
       finalPublished: !!comp.finalResultsPublishedAt,
-      rounds: rounds.filter((r) => r.enabled && r.key !== 'qualifier').map((r) => ({ ...roundPublicView(r, now), briefing: r.config.briefing })),
+      rounds: rounds.filter((r) => r.enabled).map((r) => ({ ...roundPublicView(r, now), briefing: r.config.briefing })),
     };
   });
 
@@ -87,7 +87,7 @@ export async function publicRoutes(api: FastifyInstance, ctx: Ctx) {
     return {
       active: active ? roundPublicView(active, now) : null,
       relay,
-      next: rounds.find((r) => r.enabled && ['ready', 'scheduled'].includes(r.status) && r.key !== 'qualifier')?.title ?? null,
+      next: rounds.find((r) => r.enabled && ['ready', 'scheduled'].includes(r.status))?.title ?? null,
       leaderboard: await buildLeaderboard(ctx.sql, 'public', now),
       announcements,
     };

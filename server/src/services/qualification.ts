@@ -6,15 +6,15 @@ import { getCompetition } from './competition.js';
 import { listRounds } from './rounds.js';
 
 /**
- * Preview qualification / progression. Never applied automatically: organisers review the
- * list (including ties at the cut-off) and confirm.
+ * Preview progression after Round 3 (top N advance to Rounds 4 and 5). Never applied
+ * automatically: an admin reviews the list (including ties at the cut-off) and confirms.
  */
-export async function qualificationPreview(ctx: Ctx, stage: 'qualifier' | 'advance', topN?: number) {
+export async function qualificationPreview(ctx: Ctx, topN?: number) {
   const comp = await getCompetition(ctx.sql);
-  const n = topN ?? (stage === 'qualifier' ? comp.config.qualification.qualifierTopN : comp.config.qualification.advanceTopN);
+  const n = topN ?? comp.config.qualification.advanceTopN;
   const rounds = await listRounds(ctx.sql);
-  const keys = stage === 'qualifier' ? ['qualifier'] : rounds.filter((r) => ['r1', 'r2', 'r3'].includes(r.key) && r.enabled).map((r) => r.key);
-  const weights = Object.fromEntries(rounds.filter((r) => keys.includes(r.key)).map((r) => [r.key, stage === 'qualifier' ? 1 : r.config.weight]));
+  const keys = rounds.filter((r) => ['r1', 'r2', 'r3'].includes(r.key) && r.enabled).map((r) => r.key);
+  const weights = Object.fromEntries(rounds.filter((r) => keys.includes(r.key)).map((r) => [r.key, r.config.weight]));
   const teams = await ctx.sql`select id, code, name, college, qualification, advanced from teams where status = 'verified' order by code`;
   const scores = await ctx.sql`
     select rs.team_id, r.key, sum(rs.points)::float8 pts, bool_or(rs.pending) pend from round_scores rs join rounds r on r.id = rs.round_id
@@ -33,31 +33,28 @@ export async function qualificationPreview(ctx: Ctx, stage: 'qualifier' | 'advan
   const byId = new Map(teams.map((t) => [t.id, t]));
   const roundStatus = rounds.filter((r) => keys.includes(r.key)).map((r) => ({ key: r.key, title: r.title, status: r.status }));
   return {
-    stage,
+    stage: 'advance',
     method: comp.config.qualification.method,
     topN: n,
     rounds: roundStatus,
-    rows: ranked.map((r) => ({ teamId: r.teamId, code: r.code, name: byId.get(r.teamId)!.name, total: r.total, rank: r.rank, tied: r.tied, pending: r.pending, selected: sel.selected.includes(r.teamId), current: stage === 'qualifier' ? byId.get(r.teamId)!.qualification : byId.get(r.teamId)!.advanced })),
+    rows: ranked.map((r) => ({ teamId: r.teamId, code: r.code, name: byId.get(r.teamId)!.name, total: r.total, rank: r.rank, tied: r.tied, pending: r.pending, selected: sel.selected.includes(r.teamId), current: byId.get(r.teamId)!.advanced })),
     selected: sel.selected,
     boundaryTie: sel.boundaryTie?.map((r) => r.teamId) ?? null,
     pendingEvaluations: ranked.some((r) => r.pending),
   };
 }
 
-export async function applyQualification(ctx: Ctx, actor: Actor, stage: 'qualifier' | 'advance', selectedTeamIds: string[], note: string) {
+export async function applyQualification(ctx: Ctx, actor: Actor, selectedTeamIds: string[], note: string) {
   if (!note || note.trim().length < 5) throw badRequest('Record a confirmation note');
   const comp = await getCompetition(ctx.sql);
-  const expected = stage === 'qualifier' ? 'qualifier_quiz' : 'after_round3';
-  if (comp.config.qualification.method !== expected) throw badRequest(`Qualification method must be "${expected}" in settings first`);
+  if (comp.config.qualification.method !== 'after_round3') throw badRequest('Set "Top N advance after Round 3" in settings first');
   return ctx.sql.begin(async (tx) => {
     const teams = await tx`select id from teams where status = 'verified'`;
     const ids = new Set(selectedTeamIds);
     for (const t of teams) {
-      const value = ids.has(t.id) ? (stage === 'qualifier' ? 'qualified' : 'advanced') : 'eliminated';
-      if (stage === 'qualifier') await tx`update teams set qualification = ${value} where id = ${t.id}`;
-      else await tx`update teams set advanced = ${value} where id = ${t.id}`;
+      await tx`update teams set advanced = ${ids.has(t.id) ? 'advanced' : 'eliminated'} where id = ${t.id}`;
     }
-    await audit(tx, actor, `qualification.apply.${stage}`, 'competition', '1', { selected: selectedTeamIds, note });
+    await audit(tx, actor, 'qualification.apply.advance', 'competition', '1', { selected: selectedTeamIds, note });
     await ctx.bus.publish(tx, 'leaderboard');
     await ctx.bus.publish(tx, 'round');
     return { selected: ids.size, eliminated: teams.length - ids.size };

@@ -12,7 +12,7 @@ export default function Teams() {
   const toast = useToast();
   const confirm = useConfirm();
   const { user } = useSession();
-  const staff = user?.role !== 'evaluator';
+  const staff = user?.role === 'admin';
   const { data, error, loading, reload } = useResource<any[]>('/api/admin/teams', { topics: (t) => t === 'staff', pollMs: 20000 });
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [creds, setCreds] = useState<Creds | null>(null);

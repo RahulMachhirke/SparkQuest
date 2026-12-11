@@ -28,7 +28,6 @@ export async function participantRoutes(api: FastifyInstance, ctx: Ctx) {
     for (const r of rounds) {
       if (!r.enabled) continue;
       const entry = await getEntry(ctx.sql, r.id, u.teamId);
-      if (r.key === 'qualifier' && comp.config.qualification.method !== 'qualifier_quiz') continue;
       if (r.key === 'tiebreak' && !entry) continue;
       const [res] = await ctx.sql`select 1 from quiz_results where round_id = ${r.id} and team_id = ${u.teamId}`;
       out.push({ ...roundPublicView(r, now, entry?.extraSec ?? 0), entered: !!entry && entry.status !== 'disqualified', entryStatus: entry?.status ?? null, quizSubmitted: !!res });

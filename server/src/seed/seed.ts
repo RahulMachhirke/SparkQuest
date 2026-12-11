@@ -5,7 +5,7 @@ import { createProblem, importQuestions } from '../services/content.js';
 import { getRound } from '../services/rounds.js';
 import { registerTeam } from '../services/teams.js';
 import { BLIND_TASKS, BUG_HUNT, RELAY_PROBLEM, REVERSE_LOGIC_LISTINGS, SPRINT_PROBLEM } from './problems.js';
-import { QUALIFIER, RAPID_FIRE } from './questions.js';
+import { RAPID_FIRE } from './questions.js';
 
 const SEED_ACTOR: Actor = { id: null, role: 'system' };
 
@@ -14,9 +14,6 @@ export async function seedContent(ctx: Ctx) {
   const r1 = await getRound(ctx.sql, 'r1');
   const [{ n: q1 }] = await ctx.sql`select count(*)::int n from questions where round_id = ${r1.id}`;
   if (!q1) await importQuestions(ctx, SEED_ACTOR, 'r1', RAPID_FIRE, false);
-  const qual = await getRound(ctx.sql, 'qualifier');
-  const [{ n: q0 }] = await ctx.sql`select count(*)::int n from questions where round_id = ${qual.id}`;
-  if (!q0) await importQuestions(ctx, SEED_ACTOR, 'qualifier', QUALIFIER, false);
 
   const ensure = async (key: string, items: { slug: string; title: string; version: any }[]) => {
     const round = await getRound(ctx.sql, key);
@@ -74,7 +71,7 @@ export async function seedTeams(ctx: Ctx, count: number, opts: { verify: boolean
   return created;
 }
 
-export async function ensureStaff(ctx: Ctx, users: { username: string; name: string; role: 'admin' | 'organiser' | 'evaluator'; password: string }[]) {
+export async function ensureStaff(ctx: Ctx, users: { username: string; name: string; role: 'admin'; password: string }[]) {
   for (const u of users) {
     const hash = await hashPassword(u.password);
     await ctx.sql`

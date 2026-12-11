@@ -27,8 +27,7 @@
 - Not yet tested: a real Judge0 instance. All Judge0 verdicts so far come from the mock judge or unit tests of the HTTP adapter's status mapping.
 
 ### Screenshots
-- `artifacts/screenshots/after/` — 18 screens of the Round 2 flow at 1440×900.
-- `artifacts/screenshots/responsive/` — landing, dashboard, workspace and round control at 1920, 1366, 768 and 390 px wide.
+- Curated screenshots: `docs/screenshots/`. `npm run test:e2e` writes fresh ones to `artifacts/screenshots/` (not committed).
 
 ### Not done yet (waiting for checkpoint feedback)
 - Participant UI for Rounds 1, 3, 4, 5 and the tie-breaker. Backend services exist; no screens.

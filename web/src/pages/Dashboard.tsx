@@ -58,7 +58,7 @@ export default function Dashboard() {
                 const open = r.entered && (['live', 'paused', 'ended', 'evaluating', 'under_review', 'published'].includes(r.status) || (r.kind === 'quiz' && r.status === 'ready'));
                 return (
                   <li key={r.key} className={r.entered ? '' : 'not-entered'}>
-                    <span className="round-no mono">{r.key === 'tiebreak' ? 'TB' : r.key === 'qualifier' ? 'Q' : String(r.seq).padStart(2, '0')}</span>
+                    <span className="round-no mono">{r.key === 'tiebreak' ? 'TB' : String(r.seq).padStart(2, '0')}</span>
                     <div className="grow">
                       <strong>{r.title}</strong>
                       <div className="muted xs">{r.entered ? r.briefing : ['draft', 'scheduled'].includes(r.status) ? 'Not open yet. Organisers start each round on the day.' : 'Your team is not entered in this round.'}</div>

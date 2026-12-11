@@ -8,7 +8,7 @@ export interface SessionUser {
   id: string;
   username: string;
   displayName: string;
-  role: 'admin' | 'organiser' | 'evaluator' | 'participant';
+  role: 'admin' | 'participant';
   teamId: string | null;
   sessionId: string;
 }

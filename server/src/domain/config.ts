@@ -27,12 +27,11 @@ export const competitionConfigSchema = z.object({
     ]),
   qualification: z
     .object({
-      /** none: everyone plays every round. qualifier_quiz: contingency quiz before Round 1. after_round3: top N after Round 3 progress. */
-      method: z.enum(['none', 'qualifier_quiz', 'after_round3']).default('none'),
-      qualifierTopN: z.number().int().min(1).default(15),
+      /** none: everyone plays every round. after_round3: top N after Round 3 progress to Rounds 4 and 5. */
+      method: z.preprocess((v) => (v === 'qualifier_quiz' ? 'none' : v), z.enum(['none', 'after_round3'])).default('none'),
       advanceTopN: z.number().int().min(1).default(15),
     })
-    .default({ method: 'none', qualifierTopN: 15, advanceTopN: 15 }),
+    .default({ method: 'none', advanceTopN: 15 }),
   leaderboard: z
     .object({
       /** What participants see: nothing, or only rounds whose results organisers published. */
@@ -181,7 +180,7 @@ export type RoundKind = 'quiz' | 'code' | 'blind' | 'manual' | 'relay' | 'sprint
 /** Common config present on every round. */
 export const roundCommonSchema = z.object({
   weight: z.number().min(0).default(1),
-  /** all: every verified team; qualified: honours qualification method; tied: organiser-selected teams only. */
+  /** all / qualified: every verified team; advanced: top N after Round 3 when that is on; selected: chosen teams only (tie-break). */
   eligibility: z.enum(['all', 'qualified', 'advanced', 'selected']).default('qualified'),
   briefing: z.string().default(''),
   confirmed: z.boolean().default(false),

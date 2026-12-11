@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, type Client, type Harness } from '../helpers';
 
-/** Round 4 — pen and paper: faculty mark papers, an organiser types one total per team. */
+/** Round 4 — pen and paper: faculty mark papers, an admin types one total per team. */
 let h: Harness;
 let org: Client;
 let team: Client;
@@ -14,7 +14,7 @@ const row = async (c: Client, code: string, admin = true) => {
 
 beforeAll(async () => {
   h = await createHarness({ teams: 3 });
-  org = await h.login('organiser');
+  org = await h.login('admin');
   team = await h.login('anv001');
   ids = Object.fromEntries(h.teams.map((t) => [t.code, t.id]));
 });
@@ -51,7 +51,7 @@ describe('Round 4 marks table', () => {
   });
 
   it('a correction replaces the mark instead of being averaged in, and unchanged values are skipped', async () => {
-    const admin = await h.login('admin');
+    const admin = await h.login('admin2');
     const res = await admin.put('/api/admin/rounds/r4/marks', { marks: [{ teamId: ids['ANV-001'], marks: 16 }, { teamId: ids['ANV-002'], marks: 9 }] });
     expect(res.body.saved).toBe(1);
     expect((await row(org, 'ANV-001')).roundScores.r4).toBe(16);

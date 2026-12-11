@@ -55,8 +55,6 @@ export function actorOf(req: FastifyRequest): Actor & { id: string } {
   return { id: u.id, role: u.role, ip: req.ip };
 }
 
-export const STAFF: Role[] = ['admin', 'organiser'];
-export const ALL_STAFF: Role[] = ['admin', 'organiser', 'evaluator'];
 
 export async function buildApp(ctx: Ctx, opts: { serveStatic?: boolean } = {}): Promise<FastifyInstance> {
   const app = Fastify({

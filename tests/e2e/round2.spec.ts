@@ -55,7 +55,7 @@ test('Round 2 Bug Hunt end to end', async ({ browser }) => {
 
   // ---------------------------------------------------------------- organiser prepares Round 2
   const org = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-  await login(org, 'organiser');
+  await login(org, 'admin');
   await org.goto('/admin');
   await expect(org.getByText('Competition settings are not confirmed')).toBeVisible();
   await shot(org, '03-admin-overview-unconfirmed');

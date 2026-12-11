@@ -22,7 +22,7 @@ Technospark Club, Department of IT, PCCOER Ravet.
 | Capacity | 15 teams |
 | Entry fee | ₹50 host college (PCCOER), ₹100 external |
 | Prizes | ₹7000 / ₹5000 / ₹3000 |
-| Lifecycle | registration → verification → optional qualification (an organiser must confirm it; never automatic) → rounds → tie-breaker → score verification → results |
+| Lifecycle | registration → verification → rounds (optional top-N advancement after Round 3, confirmed by an admin) → tie-breaker → score verification → results |
 
 The rounds are:
 
@@ -30,9 +30,9 @@ The rounds are:
 | --- | --- | --- | --- |
 | `r1` | Rapid Fire | Timed quiz | Automatic, against the answer key |
 | `r2` | Bug Hunt | Fix buggy code (Python, C++, C, Java) | Judge0 against hidden tests. **Highest priority.** |
-| `r3` | Blind Coding | Write code without seeing the output | Judge0 |
-| `r4` | Reverse Logic | Pen and paper | Evaluators use a rubric. **No AI grading.** |
-| `r5` | Relay | Members hand off one problem in 10 / 20 / 10 minute legs | Judge0 |
+| `r3` | Blind Coding | Write code without seeing the output | Judge0. Switched off until decided. |
+| `r4` | Reverse Logic | Pen and paper | Faculty mark the papers; an admin types each team's total. **No AI grading.** |
+| `r5` | Relay | Members hand off one problem in 10 / 20 / 10 minute legs | Judge0. Switched off until decided. |
 | `tiebreak` | Algorithm Sprint | Short coding problem | Judge0. Used only to break ties. |
 
 The original brief also asks for:
@@ -56,7 +56,7 @@ The original brief also asks for:
 - **Auth:** our own session auth with scrypt passwords and HMAC'd tokens in the httpOnly cookie
   `anvay_sid`. Every write needs the CSRF header `x-anvay-csrf: 1` and an Origin check. Login is
   rate-limited.
-- **Roles:** `admin`, `organiser`, `evaluator`, `participant`.
+- **Roles:** `admin` (runs the event) and `participant` (one login per team). Organiser and evaluator were removed on 2026-12-12 (migration 004).
 - **Round lifecycle:** draft → scheduled → ready → live ⇄ paused → ended → evaluating → review →
   published.
   - Each change is checked against the row version and runs preflight checks.
@@ -159,7 +159,7 @@ The original brief also asks for:
 ### Screenshots
 
 - Curated screenshots are in `docs/screenshots/` and shown in the README.
-- Raw screenshots are in `artifacts/screenshots/{after,dark,responsive}`.
+- `npm run test:e2e` writes raw screenshots to `artifacts/screenshots/` (git-ignored).
 
 ---
 
@@ -175,18 +175,13 @@ The original brief also asks for:
    - With one login per team, the team account edits during every leg; the screen shows whose
      turn it is.
    - The code carries over at each hand-off.
-4. **Round 4 — Reverse Logic evaluator UI.**
-   - Organisers upload or record each team's paper answers.
-   - Evaluators score them against the rubric, with a second check.
-   - Service: `manual.ts`. **No AI grading.**
+4. ~~Round 4 — Reverse Logic~~ done: marks table (`services/marks.ts`, `PaperMarks.tsx`).
 5. **Tie-break Algorithm Sprint.**
    - Start it only when there is a real tie (see `/admin/ties`).
    - It uses the code workspace.
 6. **Other screens:**
    - public registration page (the API exists)
-   - qualification
-   - announcements
-   - incidents
+   - posting announcements (teams can display them; there is no screen to post one yet)
    - results publication
    - a projector or spectator leaderboard view
 7. **Deployment** (the owner's goal is a live event):
@@ -225,7 +220,7 @@ The original brief also asks for:
   enforces both.
 - Never count a Judge0 or infrastructure error as a wrong answer.
 - Ties stay ties unless the tie-break round decides them.
-- Qualification is always confirmed by an organiser; it is never automatic.
+- Advancement after Round 3 is always confirmed by an admin; it is never automatic.
 - No AI grading for Round 4.
 - No destructive migrations. Migrations are forward-only.
   - `seed:demo --reset` drops the schema and refuses to run against non-local databases.
@@ -245,7 +240,7 @@ npm run typecheck && npm test && npm run test:e2e
 ```
 
 - Demo password for every seeded account: `anvay-demo-2026`.
-- Staff accounts: `admin`, `organiser`, `evaluator`.
+- Admin account: `admin`.
 - Team logins: `anv001` … `anv015` (one per team).
 - Supabase instead of Docker: see README → Using Supabase.
 

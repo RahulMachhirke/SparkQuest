@@ -15,7 +15,7 @@ export default function AdminLeaderboard() {
   const [filter, setFilter] = useState('');
   const [adjusting, setAdjusting] = useState<any>(null);
   const { user } = useSession();
-  const canAdjust = user?.role === 'admin' || user?.role === 'organiser';
+  const canAdjust = user?.role === 'admin';
 
   if (loading && !lb) return <Loading />;
   if (error && !lb) return <ErrorState error={error} onRetry={reload} />;

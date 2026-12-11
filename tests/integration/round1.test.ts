@@ -21,7 +21,7 @@ const wrongFor = (q: Shown) => {
 
 beforeAll(async () => {
   h = await createHarness({ teams: 3 });
-  org = await h.login('organiser');
+  org = await h.login('admin');
   t1 = await h.login('anv001');
   t2 = await h.login('anv002');
 });

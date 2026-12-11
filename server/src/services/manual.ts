@@ -16,13 +16,8 @@ export function rubricFor(round: Round): { rubric: { key: string; label: string;
   throw badRequest('This round is not manually evaluated');
 }
 
-async function canEvaluate(ctx: Ctx, actor: Actor, round: Round, teamId: string) {
-  if (actor.role === 'admin' || actor.role === 'organiser') return;
-  if (actor.role !== 'evaluator') throw forbidden();
-  const assigned = await ctx.sql`select 1 from evaluator_assignments where round_id = ${round.id} and evaluator_id = ${actor.id}`;
-  if (!assigned.length) return; // no assignments configured for this evaluator: may evaluate any team
-  const mine = await ctx.sql`select 1 from evaluator_assignments where round_id = ${round.id} and evaluator_id = ${actor.id} and team_id = ${teamId}`;
-  if (!mine.length) throw forbidden('This team is assigned to another evaluator');
+function canEvaluate(actor: Actor) {
+  if (actor.role !== 'admin') throw forbidden();
 }
 
 export async function evaluationQueue(ctx: Ctx, actor: Actor, key: string) {
@@ -31,37 +26,33 @@ export async function evaluationQueue(ctx: Ctx, actor: Actor, key: string) {
   const teams = await ctx.sql`
     select t.id, t.code, t.name from round_entries e join teams t on t.id = e.team_id
     where e.round_id = ${round.id} and e.status <> 'disqualified' order by t.code`;
-  const assignments = await ctx.sql`select team_id, evaluator_id from evaluator_assignments where round_id = ${round.id}`;
   const evals = await ctx.sql`
     select m.team_id, m.item_key, m.evaluator_id, m.status, m.total, u.display_name evaluator
     from manual_evaluations m join users u on u.id = m.evaluator_id where m.round_id = ${round.id}`;
-  const mineOnly = actor.role === 'evaluator' && assignments.some((a) => a.evaluator_id === actor.id);
   return {
     round: { key: round.key, title: round.title, status: round.status, kind: round.kind },
     rubric,
     items,
     maxTotal: rubric.reduce((s, c) => s + c.max, 0),
     teams: teams
-      .filter((t) => !mineOnly || assignments.some((a) => a.team_id === t.id && a.evaluator_id === actor.id))
       .map((t) => ({
         ...t,
-        evaluators: assignments.filter((a) => a.team_id === t.id).map((a) => a.evaluator_id),
-        evaluations: evals.filter((e) => e.team_id === t.id).map((e) => ({ itemKey: e.item_key, evaluatorId: e.evaluator_id, evaluator: e.evaluator, status: e.status, total: actor.role === 'evaluator' && e.evaluator_id !== actor.id ? null : e.total })),
+        evaluations: evals.filter((e) => e.team_id === t.id).map((e) => ({ itemKey: e.item_key, evaluatorId: e.evaluator_id, evaluator: e.evaluator, status: e.status, total: e.total })),
       })),
   };
 }
 
 export async function evaluationDetail(ctx: Ctx, actor: Actor, key: string, teamId: string) {
   const round = await getRound(ctx.sql, key);
-  await canEvaluate(ctx, actor, round, teamId);
+  canEvaluate(actor);
   const { rubric, items } = rubricFor(round);
   const [team] = await ctx.sql`select id, code, name from teams where id = ${teamId}`;
   if (!team) throw notFound('Team not found');
   const mine = await ctx.sql`select * from manual_evaluations where round_id = ${round.id} and team_id = ${teamId} and evaluator_id = ${actor.id}`;
-  const others = actor.role === 'evaluator' ? [] : await ctx.sql`
+  const others = await ctx.sql`
     select m.*, u.display_name evaluator from manual_evaluations m join users u on u.id = m.evaluator_id
     where m.round_id = ${round.id} and m.team_id = ${teamId} and m.evaluator_id <> ${actor.id}`;
-  // Typed answers (blind / sprint without execution) are shown to evaluators.
+  // Typed answers (blind / sprint without execution) are shown to the admin marking them.
   const typed = await ctx.sql`
     select s.id, s.language, s.source, s.submitted_at, s.verdict, s.score, p.title from submissions s join problems p on p.id = s.problem_id
     where s.round_id = ${round.id} and s.team_id = ${teamId} and s.kind = 'submit' and s.status <> 'invalidated' order by s.submitted_at desc limit 5`;
@@ -79,7 +70,7 @@ export async function evaluationDetail(ctx: Ctx, actor: Actor, key: string, team
     others: others.map((o) => ({ ...evalView(o), evaluator: o.evaluator })),
     typedSubmissions: typed,
     assignment: assignment ?? null,
-    history: actor.role === 'evaluator' ? history.filter((h) => h.changed_by === actor.id) : history,
+    history,
   };
 }
 
@@ -92,7 +83,7 @@ const evalView = (m: any) => ({ id: m.id, itemKey: m.item_key, scores: m.scores,
 export async function saveEvaluation(ctx: Ctx, actor: Actor & { id: string }, key: string, teamId: string, input: { itemKey: string; scores: Record<string, number>; comments?: string; finalise: boolean; reason?: string }) {
   return ctx.sql.begin(async (tx) => {
     const round = await getRound(tx, key);
-    await canEvaluate(ctx, actor, round, teamId);
+    canEvaluate(actor);
     const { rubric, items } = rubricFor(round);
     if (!items.some((i) => i.key === input.itemKey)) throw badRequest('Unknown evaluation item');
     if (round.status === 'published') throw conflict('Results for this round are published. Unpublish before changing marks.');
@@ -129,18 +120,5 @@ export async function saveEvaluation(ctx: Ctx, actor: Actor & { id: string }, ke
     await recomputeTeamRound(ctx, tx, round, teamId, `manual evaluation ${status}`, actor.id);
     await ctx.bus.publish(tx, 'staff');
     return evalView(row);
-  });
-}
-
-export async function setEvaluatorAssignments(ctx: Ctx, actor: Actor, key: string, pairs: { teamId: string; evaluatorId: string }[]) {
-  return ctx.sql.begin(async (tx) => {
-    const round = await getRound(tx, key);
-    await tx`delete from evaluator_assignments where round_id = ${round.id}`;
-    for (const p of pairs) {
-      const [u] = await tx`select role from users where id = ${p.evaluatorId}`;
-      if (!u || !['evaluator', 'organiser', 'admin'].includes(u.role)) throw badRequest('Assignee must be staff');
-      await tx`insert into evaluator_assignments (round_id, team_id, evaluator_id) values (${round.id}, ${p.teamId}, ${p.evaluatorId}) on conflict do nothing`;
-    }
-    await audit(tx, actor, 'evaluation.assign', 'round', key, { count: pairs.length });
   });
 }

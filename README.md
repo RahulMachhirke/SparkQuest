@@ -19,10 +19,11 @@ It covers:
 | Area | State |
 | --- | --- |
 | Core engine (auth, roles, timer, scoring ledger, audit log, live updates) | Done |
-| Round 1 — Rapid Fire (per-question timer, speed points, streaks, live room monitor, question bank) | Done, scored on the server |
+| Round 1 — Rapid Fire (per-question timer, speed points, streaks, live room monitor, read-only question list) | Done, scored on the server |
+| Round 4 — Reverse Logic (pen and paper; admin types each team's marks) | Done |
 | Round 2 — Bug Hunt (code editor, run, submit, Judge0 verdicts) | Done, tested end to end on real compilers |
 | Team management, CSV import and credential slips (one login per team) | Done |
-| Organiser console (rounds, submissions, leaderboard with audited adjustments, settings) | Done |
+| Admin console (rounds, submissions, leaderboard with audited adjustments, settings) | Done |
 | Rounds 3, 4, 5 and the tie-break Algorithm Sprint | Server side done; participant UI in progress |
 
 This branch merges two earlier lines of work: the `arya` platform (base, auth, Round 2, style) and
@@ -41,7 +42,7 @@ UI system: [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
 - **Database:** PostgreSQL. Local Docker for development and tests, or a Supabase project
   (used as plain Postgres; see [Using Supabase](#using-supabase)).
 - **Auth:** the API's own accounts (scrypt-hashed passwords, HTTP-only session cookie, roles
-  admin / organiser / evaluator / participant). One sign-in serves both databases.
+  admin and team). One sign-in serves both databases.
 - **Code execution:** Judge0, or the bundled Judge0-compatible runner in [`tools/judge-runner`](tools/judge-runner/README.md).
 
 ## Run it locally
@@ -150,8 +151,6 @@ After `npm run seed:demo -- --reset`, every account below uses the password **`a
 | Role | Username | What you can do |
 | --- | --- | --- |
 | Admin | `admin` | Everything, including settings and audit |
-| Organiser | `organiser` | Run rounds, manage teams, verify scores |
-| Evaluator | `evaluator` | Read-only console, manual scoring |
 | Team | `anv001` | Team ANV-001 (one login for the whole team) |
 | Team | `anv002` … `anv015` | Pattern is `anv<team number>` (15 teams of 2–4 members) |
 
@@ -165,12 +164,12 @@ from **Admin → Teams**.
 
 ## Try Round 1 (Rapid Fire)
 
-1. Sign in as `organiser`. Go to **Settings** and select **Confirm settings**.
-2. Go to **Rounds → Rapid Fire**. Check the format, streak bonus and question bank, then select
+1. Sign in as `admin`. Go to **Settings** and select **Confirm settings**.
+2. Go to **Rounds → Rapid Fire**. Check the format, streak bonus and question list, then select
    **Save and confirm** and **Mark ready**.
 3. In a private window, sign in as `anv001`, open **Rapid Fire** and select **Wait here**. The team
-   now shows as *Ready* in the organiser's team monitor.
-4. Select **Start round** in the organiser window. The team screen starts by itself: one question at
+   now shows as *Ready* in the admin's team monitor.
+4. Select **Start round** in the admin window. The team screen starts by itself: one question at
    a time, each with its own timer.
 5. A correct answer scores half its points, plus up to half again for speed, plus a streak bonus
    (5% of the question's points per correct answer in a row). Wrong or missed answers score 0
@@ -180,11 +179,22 @@ from **Admin → Teams**.
 
 ## Try Round 2 (Bug Hunt)
 
-1. Sign in as `organiser`. Go to **Settings** and select **Confirm settings**.
+1. Sign in as `admin`. Go to **Settings** and select **Confirm settings**.
 2. Go to **Rounds → Bug Hunt**, then select **Save and confirm**, **Mark ready**, **Start round**.
 3. In a private window, sign in as `anv001` and select **Enter round**.
 4. Run the buggy starter code and submit it. Then fix the bug and submit again.
-5. Watch the results arrive under **Submissions** and **Leaderboard** in the organiser window.
+5. Watch the results arrive under **Submissions** and **Leaderboard** in the admin window.
+
+## Round 4 (pen and paper)
+
+Faculty mark the papers at the event. Open **Rounds → Reverse Logic**, type each team's total
+(Enter moves to the next team), **Save**, then **Publish marks**. Unpublish to correct a mark.
+
+## Rounds that aren't on the website
+
+**Admin → Rounds** has **Switch off / Switch on** for rounds that haven't started. A switched-off
+round disappears from team dashboards and the leaderboard; nothing is deleted. Rounds 3 (Blind
+Coding) and 5 (Relay) start switched off until it's decided whether they run here.
 
 ## Giving teams their logins
 
@@ -215,7 +225,7 @@ stored. **Reset passwords** issues new ones and signs the old sessions out.
 | --- | --- |
 | ![Accepted](docs/screenshots/workspace-accepted.png) | ![History](docs/screenshots/workspace-history.png) |
 
-### Organiser console
+### Admin console
 
 | Event overview | Round control |
 | --- | --- |
@@ -269,7 +279,7 @@ Supabase project instead, set `TEST_DATABASE_URL` to its session pooler string (
 ```
 server/src/       API, worker, domain logic, Judge0 adapters, CLI scripts
 server/migrations SQL schema
-web/src/          React app (participant pages, organiser console)
+web/src/          React app (participant pages, admin console)
 tools/judge-runner Judge0-compatible sandboxed runner
 tests/            unit, integration, simulation and e2e tests
 docs/             progress, decisions, design system, screenshots

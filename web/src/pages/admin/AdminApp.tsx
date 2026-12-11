@@ -13,7 +13,7 @@ import SettingsPage from './SettingsPage';
 
 export default function AdminApp() {
   const { user } = useSession();
-  const staff = user?.role !== 'evaluator';
+  const staff = user?.role === 'admin';
   const links = [
     { to: '/admin', label: 'Overview', icon: Gauge, end: true },
     { to: '/admin/rounds', label: 'Rounds', icon: Flag },

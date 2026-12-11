@@ -2,8 +2,8 @@
 
 ## Direction
 
-Three directions were mocked (`docs/design-explorations/workspace.html`, screenshots in
-`artifacts/screenshots/explorations/`):
+Three directions were mocked (`docs/design-explorations/workspace.html`; the screenshots were
+removed on 2026-12-12 and are in git history before that date):
 
 - **A — dark IDE.** Familiar to programmers, but washes out on lab projectors and bright rooms, and
   long dark sessions tire eyes during a 45-minute round.

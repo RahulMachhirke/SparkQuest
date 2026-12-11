@@ -171,12 +171,12 @@ export async function buildLeaderboard(db: Db, view: 'staff' | 'participant' | '
   if (view !== 'staff' && comp.leaderboardFrozenAt && comp.leaderboardSnapshot) {
     return { ...comp.leaderboardSnapshot, view, frozen: true, frozenAt: comp.leaderboardFrozenAt.toISOString() };
   }
-  const rounds = (await listRounds(db)).filter((r) => r.enabled && r.key !== 'qualifier');
+  const rounds = (await listRounds(db)).filter((r) => r.enabled);
   const visible = rounds.filter((r) => view === 'staff' || r.status === 'published');
   const teams = await db`
     select t.id, t.code, t.name, t.college, t.qualification, t.advanced from teams t
     where t.status = 'verified'
-      and exists (select 1 from round_entries e join rounds r on r.id = e.round_id where e.team_id = t.id and r.key <> 'qualifier')
+      and exists (select 1 from round_entries e join rounds r on r.id = e.round_id where e.team_id = t.id)
     order by t.code`;
   const scoreRows = await db`
     select rs.team_id, r.key, sum(rs.points)::float8 pts, bool_or(rs.pending) pend
@@ -314,7 +314,7 @@ export async function publishFinalResults(ctx: Ctx, actor: Actor, publish: boole
   return ctx.sql.begin(async (tx) => {
     if (publish) {
       const issues: string[] = [];
-      const rounds = (await listRounds(tx)).filter((r) => r.enabled && r.key !== 'qualifier');
+      const rounds = (await listRounds(tx)).filter((r) => r.enabled);
       for (const r of rounds) {
         const [{ n }] = await tx`select count(*)::int n from round_entries where round_id = ${r.id}`;
         if (n > 0 && r.status !== 'published') issues.push(`${r.title} results are not published (status: ${r.status.replace('_', ' ')}).`);

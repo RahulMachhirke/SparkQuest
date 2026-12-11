@@ -17,7 +17,7 @@ async function submit(c: Client, problemSlug: string, source: string, kind: 'run
 
 beforeAll(async () => {
   h = await createHarness({ teams: 3 });
-  org = await h.login('organiser');
+  org = await h.login('admin');
   t1 = await h.login('anv001');
   t2 = await h.login('anv002');
 });
@@ -50,9 +50,12 @@ describe('Round 2 — Bug Hunt pipeline', () => {
     expect(problems[0].starterCode.python).toContain('def count_pairs(arr, k)');
   });
 
-  it('blocks access to future rounds', async () => {
-    expect((await t1.get('/api/rounds/r3/blind')).status).toBe(403);
-    expect((await t1.get('/api/rounds/r5/relay')).status).toBe(403);
+  it('blocks access to future and switched-off rounds', async () => {
+    // Rounds 3 and 5 are switched off by default: they don't exist for teams at all.
+    expect((await t1.get('/api/rounds/r3/blind')).status).toBe(404);
+    expect((await t1.get('/api/rounds/r5/relay')).status).toBe(404);
+    // A round that is on but not started is refused.
+    expect((await t1.get('/api/rounds/tiebreak')).status).toBe(403);
     expect((await t1.get('/api/admin/rounds/r2')).status).toBe(403);
   });
 

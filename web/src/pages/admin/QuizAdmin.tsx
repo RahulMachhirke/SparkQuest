@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Copy, FileUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { useResource } from '../../lib/live';
-import { Dialog, ErrorState, Loading, useConfirm, useToast } from '../../components/ui';
+import { ErrorState, Loading, useConfirm, useToast } from '../../components/ui';
 
 /**
  * Organiser tools for quiz rounds. Ported from the original `main` app's Room Controller and
@@ -139,34 +138,10 @@ export function QuizMonitor({ r }: { r: any }) {
 }
 
 // ---------------------------------------------------------------------------
-// Question bank
+// Question bank (read-only: questions are loaded from a file on the server)
 // ---------------------------------------------------------------------------
-interface Q {
-  id?: string;
-  seq?: number;
-  type: 'single' | 'multiple';
-  category: string;
-  prompt: string;
-  code: string | null;
-  codeLanguage: string | null;
-  options: string[];
-  correct: number[];
-  marks: number;
-  negativeMarks: number;
-  timeLimitSec: number;
-  explanation: string | null;
-  active: boolean;
-}
-const blank = (rapid: boolean): Q => ({ type: 'single', category: 'General', prompt: '', code: null, codeLanguage: null, options: ['', '', '', ''], correct: [0], marks: rapid ? 10 : 4, negativeMarks: rapid ? 0 : 1, timeLimitSec: 20, explanation: null, active: true });
-const toInput = (q: any): Q => ({ type: q.type, category: q.category, prompt: q.prompt, code: q.code, codeLanguage: q.codeLanguage, options: q.options, correct: q.correct, marks: Number(q.marks), negativeMarks: Number(q.negativeMarks), timeLimitSec: q.timeLimitSec, explanation: q.explanation, active: q.active });
-
 export function QuestionBank({ r }: { r: any }) {
-  const toast = useToast();
-  const confirm = useConfirm();
   const { data, error, loading, reload } = useResource<any[]>(`/api/admin/rounds/${r.key}/questions`, { topics: (t) => t === 'staff' });
-  const [edit, setEdit] = useState<{ id?: string; q: Q } | null>(null);
-  const [importing, setImporting] = useState(false);
-  const canEdit = editable(r.status);
   const rapid = r.config.mode === 'rapid';
   if (loading && !data) return <section className="panel"><Loading /></section>;
   if (error && !data) return <section className="panel"><ErrorState error={error} onRetry={reload} /></section>;
@@ -174,38 +149,17 @@ export function QuestionBank({ r }: { r: any }) {
   const active = qs.filter((q) => q.active);
   const totalTime = active.reduce((s, q) => s + q.timeLimitSec, 0);
 
-  const remove = async (q: any) => {
-    const c = await confirm({ title: `Delete question ${q.seq}?`, body: 'The question is removed from this round. This cannot be undone; untick “Active” instead to keep it.', confirm: 'Delete', danger: true });
-    if (!c.ok) return;
-    try {
-      await api.del(`/api/admin/rounds/${r.key}/questions/${q.id}`);
-      toast('Question deleted', 'ok');
-      void reload();
-    } catch (e) {
-      toast(errorMessage(e), 'err');
-    }
-  };
-
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>Question bank</h2>
+        <h2>Questions</h2>
         <span className="xs muted">{active.length} active of {qs.length}{rapid ? ` · up to ${Math.ceil(totalTime / 60)} min of question time` : ''} · answer keys are never sent to participants</span>
-        <div className="spacer" />
-        {canEdit ? (
-          <>
-            <button className="btn" onClick={() => setImporting(true)}><FileUp /> Import JSON</button>
-            <button className="btn accent" onClick={() => setEdit({ q: blank(rapid) })}><Plus /> Add question</button>
-          </>
-        ) : (
-          <span className="xs muted">Locked once the round starts</span>
-        )}
       </div>
       {qs.length === 0 ? (
-        <p className="empty">No questions yet. Add them one by one or import a JSON list.</p>
+        <p className="empty">No questions loaded. Questions come from the question bank file on the server.</p>
       ) : (
         <table className="table">
-          <thead><tr><th style={{ width: 40 }}>#</th><th>Question</th><th>Type</th><th className="num">Points</th>{rapid && <th className="num">Time</th>}<th /></tr></thead>
+          <thead><tr><th style={{ width: 40 }}>#</th><th>Question</th><th>Type</th><th className="num">Points</th>{rapid && <th className="num">Time</th>}</tr></thead>
           <tbody>
             {qs.map((q) => (
               <tr key={q.id} className={q.active ? '' : 'muted'}>
@@ -217,145 +171,11 @@ export function QuestionBank({ r }: { r: any }) {
                 <td><span className="chip">{q.type === 'multiple' ? 'Multi' : 'Single'}</span></td>
                 <td className="num mono">{fmt(Number(q.marks))}{Number(q.negativeMarks) ? <span className="xs muted"> / −{fmt(Number(q.negativeMarks))}</span> : null}</td>
                 {rapid && <td className="num mono">{q.timeLimitSec}s</td>}
-                <td className="right nowrap">
-                  {canEdit && <button className="btn sm ghost icon" title="Edit" aria-label={`Edit question ${q.seq}`} onClick={() => setEdit({ id: q.id, q: toInput(q) })}><Pencil /></button>}
-                  {canEdit && <button className="btn sm ghost icon" title="Duplicate" aria-label={`Duplicate question ${q.seq}`} onClick={() => setEdit({ q: { ...toInput(q), prompt: q.prompt } })}><Copy /></button>}
-                  {canEdit && <button className="btn sm ghost icon danger" title="Delete" aria-label={`Delete question ${q.seq}`} onClick={() => remove(q)}><Trash2 /></button>}
-                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
-      {edit && <QuestionEditor roundKey={r.key} rapid={rapid} id={edit.id} initial={edit.q} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
-      {importing && <ImportDialog roundKey={r.key} onClose={() => setImporting(false)} onDone={() => { setImporting(false); void reload(); }} />}
     </section>
-  );
-}
-
-function QuestionEditor({ roundKey, rapid, id, initial, onClose, onSaved }: { roundKey: string; rapid: boolean; id?: string; initial: Q; onClose: () => void; onSaved: () => void }) {
-  const toast = useToast();
-  const [q, setQ] = useState<Q>(initial);
-  const [busy, setBusy] = useState(false);
-  const set = <K extends keyof Q>(k: K, v: Q[K]) => setQ((x) => ({ ...x, [k]: v }));
-  const toggleCorrect = (i: number) => {
-    if (q.type === 'single') set('correct', [i]);
-    else set('correct', q.correct.includes(i) ? q.correct.filter((x) => x !== i) : [...q.correct, i].sort((a, b) => a - b));
-  };
-  const setType = (t: Q['type']) => setQ((x) => ({ ...x, type: t, correct: t === 'single' ? [x.correct[0] ?? 0] : x.correct, timeLimitSec: x.timeLimitSec === (t === 'single' ? 30 : 20) ? (t === 'single' ? 20 : 30) : x.timeLimitSec }));
-  const removeOption = (i: number) => setQ((x) => ({ ...x, options: x.options.filter((_, k) => k !== i), correct: x.correct.filter((c) => c !== i).map((c) => (c > i ? c - 1 : c)) }));
-  const save = async () => {
-    setBusy(true);
-    try {
-      const body = { ...q, code: q.code?.trim() ? q.code : null, codeLanguage: q.code?.trim() ? q.codeLanguage : null, explanation: q.explanation?.trim() ? q.explanation : null, options: q.options.map((o) => o.trim()) };
-      if (id) await api.put(`/api/admin/rounds/${roundKey}/questions/${id}`, body);
-      else await api.post(`/api/admin/rounds/${roundKey}/questions`, body);
-      toast(id ? 'Question saved' : 'Question added', 'ok');
-      onSaved();
-    } catch (e) {
-      toast(errorMessage(e), 'err');
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog wide title={id ? 'Edit question' : 'Add question'} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !q.prompt.trim() || q.options.some((o) => !o.trim()) || !q.correct.length} onClick={save}>{id ? 'Save' : 'Add question'}</button></>}>
-      <div className="stack" style={{ gap: 14 }}>
-        <div className="row wrap" style={{ gap: 12 }}>
-          <div className="seg" role="tablist" aria-label="Question type">
-            <button role="tab" aria-selected={q.type === 'single'} onClick={() => setType('single')}>Single choice</button>
-            <button role="tab" aria-selected={q.type === 'multiple'} onClick={() => setType('multiple')}>Multi-select</button>
-          </div>
-          <div className="field" style={{ flex: 1, minWidth: 160 }}><label htmlFor="qe-cat">Category</label><input id="qe-cat" className="input" value={q.category} onChange={(e) => set('category', e.target.value)} /></div>
-        </div>
-        <div className="field"><label htmlFor="qe-prompt">Question</label><textarea id="qe-prompt" className="textarea" value={q.prompt} onChange={(e) => set('prompt', e.target.value)} /></div>
-        <div className="field">
-          <label htmlFor="qe-code">Code snippet (optional)</label>
-          <textarea id="qe-code" className="textarea mono" value={q.code ?? ''} onChange={(e) => set('code', e.target.value)} placeholder="int a = 5;" />
-          {q.code?.trim() ? (
-            <select className="select sm" style={{ width: 160, marginTop: 6 }} value={q.codeLanguage ?? ''} onChange={(e) => set('codeLanguage', e.target.value || null)} aria-label="Snippet language">
-              <option value="">Language…</option><option value="c">C</option><option value="cpp">C++</option><option value="java">Java</option><option value="python">Python</option>
-            </select>
-          ) : null}
-        </div>
-        <div className="field">
-          <span className="label">Options — {q.type === 'single' ? 'mark the one correct answer' : 'tick every correct answer'}</span>
-          <div className="stack" style={{ gap: 6 }}>
-            {q.options.map((o, i) => (
-              <div className="row" key={i}>
-                <label className="check" title="Correct answer">
-                  <input type={q.type === 'single' ? 'radio' : 'checkbox'} name="qe-correct" checked={q.correct.includes(i)} onChange={() => toggleCorrect(i)} aria-label={`Option ${String.fromCharCode(65 + i)} is correct`} />
-                  <span className="mono small">{String.fromCharCode(65 + i)}</span>
-                </label>
-                <input className="input grow" value={o} onChange={(e) => set('options', q.options.map((x, k) => (k === i ? e.target.value : x)))} aria-label={`Option ${String.fromCharCode(65 + i)}`} />
-                <button className="btn sm ghost icon" disabled={q.options.length <= 2} onClick={() => removeOption(i)} aria-label={`Remove option ${String.fromCharCode(65 + i)}`}><Trash2 /></button>
-              </div>
-            ))}
-            {q.options.length < 8 && <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => set('options', [...q.options, ''])}><Plus /> Add option</button>}
-          </div>
-        </div>
-        <div className="row wrap" style={{ gap: 12 }}>
-          <div className="field"><label htmlFor="qe-marks">Points</label><input id="qe-marks" className="input" type="number" min={0} max={100} value={q.marks} onChange={(e) => set('marks', Number(e.target.value))} /></div>
-          <div className="field"><label htmlFor="qe-neg">Negative marks</label><input id="qe-neg" className="input" type="number" min={0} max={100} value={q.negativeMarks} onChange={(e) => set('negativeMarks', Number(e.target.value))} /></div>
-          {rapid && <div className="field"><label htmlFor="qe-time">Time limit (seconds)</label><input id="qe-time" className="input" type="number" min={5} max={600} value={q.timeLimitSec} onChange={(e) => set('timeLimitSec', Number(e.target.value))} /></div>}
-          <label className="check" style={{ alignSelf: 'flex-end', paddingBottom: 8 }}><input type="checkbox" checked={q.active} onChange={(e) => set('active', e.target.checked)} /> Active</label>
-        </div>
-        <div className="field"><label htmlFor="qe-exp">Explanation (shown after the answer locks)</label><textarea id="qe-exp" className="textarea" value={q.explanation ?? ''} onChange={(e) => set('explanation', e.target.value)} /></div>
-      </div>
-    </Dialog>
-  );
-}
-
-const IMPORT_EXAMPLE = `[
-  {
-    "type": "single",
-    "category": "C",
-    "prompt": "What does this print?",
-    "code": "printf(\\"%d\\", 7 / 2);",
-    "codeLanguage": "c",
-    "options": ["3.5", "3", "4", "Error"],
-    "correct": [1],
-    "marks": 10,
-    "timeLimitSec": 20,
-    "explanation": "Integer division truncates."
-  }
-]`;
-
-function ImportDialog({ roundKey, onClose, onDone }: { roundKey: string; onClose: () => void; onDone: () => void }) {
-  const toast = useToast();
-  const [text, setText] = useState('');
-  const [replace, setReplace] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const run = async () => {
-    let questions: unknown;
-    try {
-      questions = JSON.parse(text);
-    } catch {
-      toast('That is not valid JSON', 'err');
-      return;
-    }
-    if (!Array.isArray(questions)) {
-      toast('Paste a JSON array of questions', 'err');
-      return;
-    }
-    setBusy(true);
-    try {
-      const r = await api.post(`/api/admin/rounds/${roundKey}/questions/import`, { questions, replace });
-      toast(`Imported ${r.imported} question${r.imported === 1 ? '' : 's'}`, 'ok');
-      onDone();
-    } catch (e) {
-      toast(errorMessage(e), 'err');
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog wide title="Import questions" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !text.trim()} onClick={run}>Import</button></>}>
-      <div className="stack" style={{ gap: 12 }}>
-        <p className="small muted">Paste a JSON array. <span className="mono">correct</span> lists zero-based option indexes. Every question is checked before anything is saved.</p>
-        <textarea className="textarea mono" style={{ minHeight: 220 }} value={text} onChange={(e) => setText(e.target.value)} placeholder={IMPORT_EXAMPLE} aria-label="Questions JSON" />
-        <label className="check"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> Replace every existing question in this round</label>
-      </div>
-    </Dialog>
   );
 }

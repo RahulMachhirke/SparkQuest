@@ -18,3 +18,6 @@ dist-ssr
 .idea
 .DS_Store
 *.sw?
+
+# Playwright screenshots (test output)
+artifacts/

@@ -13,7 +13,7 @@ export default function Submissions() {
   const [open, setOpen] = useState<string | null>(null);
   const toast = useToast();
   const { user } = useSession();
-  const staff = user?.role !== 'evaluator';
+  const staff = user?.role === 'admin';
   const qs = new URLSearchParams({ ...(round ? { round } : {}), ...(status ? { status } : {}), ...(kind ? { kind } : {}) }).toString();
   const { data, error, loading, reload } = useResource<any[]>(`/api/admin/submissions?${qs}`, { topics: (t) => t === 'staff', pollMs: 10000 });
   const queue = useResource<any>('/api/admin/queue', { topics: (t) => t === 'staff', pollMs: 10000 });

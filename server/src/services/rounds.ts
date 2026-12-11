@@ -74,12 +74,11 @@ export async function getRoundById(db: Db, id: string): Promise<Round> {
 
 /** Default round definitions. Durations not fixed by the proposal are demonstration defaults. */
 export const DEFAULT_ROUNDS: { key: string; seq: number; title: string; kind: RoundKind; durationSec: number; enabled: boolean; config: any }[] = [
-  { key: 'qualifier', seq: 0, title: 'Qualification Quiz', kind: 'quiz', durationSec: 30 * 60, enabled: false, config: { weight: 0, eligibility: 'all', briefing: 'Contingency qualification quiz: 30 technical questions. Used only if organisers choose this qualification method.' } },
   { key: 'r1', seq: 1, title: 'Rapid Fire', kind: 'quiz', durationSec: 20 * 60, enabled: true, config: { mode: 'rapid', weight: 1, eligibility: 'qualified', briefing: 'One question at a time, each with its own timer. Faster correct answers earn more points and correct answers in a row add a streak bonus. Some questions have more than one correct option.' } },
   { key: 'r2', seq: 2, title: 'Bug Hunt', kind: 'code', durationSec: 45 * 60, enabled: true, config: { weight: 1, eligibility: 'qualified', briefing: 'Each problem ships with broken code. Find and fix the syntax, runtime and logic errors, then submit.' } },
-  { key: 'r3', seq: 3, title: 'Blind Coding', kind: 'blind', durationSec: 15 * 60, enabled: true, config: { weight: 1, eligibility: 'qualified', briefing: 'One member per team writes a program in a randomly assigned language without seeing the output.' } },
+  { key: 'r3', seq: 3, title: 'Blind Coding', kind: 'blind', durationSec: 15 * 60, enabled: false, config: { weight: 1, eligibility: 'qualified', briefing: 'One member per team writes a program in a randomly assigned language without seeing the output.' } },
   { key: 'r4', seq: 4, title: 'Reverse Logic', kind: 'manual', durationSec: 20 * 60, enabled: true, config: { weight: 1, eligibility: 'advanced', briefing: 'Pen-and-paper round. Read the code listing and write the step-by-step algorithm it implements.' } },
-  { key: 'r5', seq: 5, title: 'Relay Coding', kind: 'relay', durationSec: 40 * 60, enabled: true, config: { weight: 1, eligibility: 'advanced', briefing: '10 minutes brainstorming, 20 minutes relay in hand-off slots, 10 minutes integrating together.' } },
+  { key: 'r5', seq: 5, title: 'Relay Coding', kind: 'relay', durationSec: 40 * 60, enabled: false, config: { weight: 1, eligibility: 'advanced', briefing: '10 minutes brainstorming, 20 minutes relay in hand-off slots, 10 minutes integrating together.' } },
   { key: 'tiebreak', seq: 6, title: 'Algorithm Sprint', kind: 'sprint', durationSec: 12 * 60, enabled: true, config: { weight: 0, eligibility: 'selected', briefing: 'Tie-breaker for tied teams only. Activated by organisers when needed.' } },
 ];
 
@@ -106,9 +105,8 @@ export async function eligibleTeamIds(db: Db, round: Round): Promise<string[]> {
   return rows
     .filter((t) => {
       if (e === 'all') return true;
-      const qualifiedOk = method !== 'qualifier_quiz' || t.qualification === 'qualified';
-      if (e === 'qualified') return qualifiedOk;
-      return qualifiedOk && (method !== 'after_round3' || t.advanced === 'advanced');
+      if (e === 'qualified') return true;
+      return method !== 'after_round3' || t.advanced === 'advanced';
     })
     .map((t) => t.id);
 }
@@ -208,7 +206,6 @@ export async function preflight(db: Db, round: Round): Promise<string[]> {
     const total = round.config.brainstormSec + round.config.relaySec + round.config.integrationSec;
     if (total !== round.durationSec) problems.push(`Relay phases add up to ${total / 60} min but the round lasts ${round.durationSec / 60} min.`);
   }
-  if (round.key === 'qualifier' && comp.config.qualification.method !== 'qualifier_quiz') problems.push('Qualification method is not set to the qualification quiz.');
   return problems;
 }
 

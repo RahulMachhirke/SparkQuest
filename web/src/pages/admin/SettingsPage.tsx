@@ -109,16 +109,15 @@ export default function SettingsPage() {
       </section>
 
       <section className="panel">
-        <div className="panel-head"><h2>Qualification and leaderboard</h2></div>
+        <div className="panel-head"><h2>Progression and leaderboard</h2></div>
         <div className="panel-body config-grid">
           <div className="field">
-            <label htmlFor="qm">Qualification</label>
+            <label htmlFor="qm">Progression</label>
             <select id="qm" className="select" value={c.qualification.method} onChange={(e) => set('qualification.method', e.target.value)}>
               <option value="none">None — every verified team plays</option>
-              <option value="qualifier_quiz">Qualifier quiz before Round 1</option>
               <option value="after_round3">Top N advance after Round 3</option>
             </select>
-            <span className="hint">Advancement is always applied by an organiser, never automatically.</span>
+            <span className="hint">Advancement is always applied by an admin, never automatically.</span>
           </div>
           {num('qualification.advanceTopN', 'Teams advancing (top N)')}
           <div className="field">

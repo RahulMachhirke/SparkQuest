@@ -37,43 +37,6 @@ function assertEditable(status: string) {
   if (!['draft', 'scheduled', 'ready'].includes(status)) throw conflict('Questions and problems are locked once a round has started');
 }
 
-export async function upsertQuestion(ctx: Ctx, actor: Actor, roundKey: string, input: QuestionInput, id?: string) {
-  return ctx.sql.begin(async (tx) => {
-    const round = await getRound(tx, roundKey, true);
-    if (round.kind !== 'quiz') throw badRequest('Not a quiz round');
-    assertEditable(round.status);
-    let row;
-    if (id) {
-      [row] = await tx`
-        update questions set type = ${input.type}, category = ${input.category}, prompt = ${input.prompt}, code = ${input.code ?? null},
-          code_language = ${input.codeLanguage ?? null}, options = ${tx.json(input.options)}, correct = ${tx.json(input.correct)},
-          marks = ${input.marks}, negative_marks = ${input.negativeMarks}, explanation = ${input.explanation ?? null}, active = ${input.active},
-          time_limit_sec = ${input.timeLimitSec}
-        where id = ${id} and round_id = ${round.id} returning id`;
-      if (!row) throw notFound('Question not found');
-    } else {
-      const [{ seq }] = await tx`select coalesce(max(seq), 0) + 1 seq from questions where round_id = ${round.id}`;
-      [row] = await tx`
-        insert into questions (round_id, seq, type, category, prompt, code, code_language, options, correct, marks, negative_marks, explanation, active, time_limit_sec)
-        values (${round.id}, ${seq}, ${input.type}, ${input.category}, ${input.prompt}, ${input.code ?? null}, ${input.codeLanguage ?? null},
-                ${tx.json(input.options)}, ${tx.json(input.correct)}, ${input.marks}, ${input.negativeMarks}, ${input.explanation ?? null}, ${input.active}, ${input.timeLimitSec})
-        returning id`;
-    }
-    await audit(tx, actor, id ? 'question.update' : 'question.create', 'question', row.id, { round: roundKey });
-    return row.id as string;
-  });
-}
-
-export async function deleteQuestion(ctx: Ctx, actor: Actor, roundKey: string, id: string) {
-  return ctx.sql.begin(async (tx) => {
-    const round = await getRound(tx, roundKey, true);
-    assertEditable(round.status);
-    const res = await tx`delete from questions where id = ${id} and round_id = ${round.id} returning id`;
-    if (!res.length) throw notFound('Question not found');
-    await audit(tx, actor, 'question.delete', 'question', id, { round: roundKey });
-  });
-}
-
 /** Import questions from JSON. Validates everything before writing anything. */
 export async function importQuestions(ctx: Ctx, actor: Actor, roundKey: string, items: unknown[], replace: boolean) {
   const parsed: QuestionInput[] = [];
@@ -164,29 +127,6 @@ async function insertVersion(tx: Db, problemId: string, version: number, v: Prob
   }
   await tx`update problems set current_version_id = ${pv.id} where id = ${problemId}`;
   return pv.id as string;
-}
-
-/** Versions are immutable: edits create a new version; submissions keep the version they were judged against. */
-export async function addProblemVersion(ctx: Ctx, actor: Actor, problemId: string, v: ProblemVersionInput, reason: string) {
-  return ctx.sql.begin(async (tx) => {
-    const [p] = await tx`select p.*, r.status, r.key from problems p join rounds r on r.id = p.round_id where p.id = ${problemId} for update`;
-    if (!p) throw notFound('Problem not found');
-    if (!['draft', 'scheduled', 'ready'].includes(p.status) && (!reason || reason.trim().length < 10)) {
-      throw badRequest('Changing a problem after the round started requires a reason (at least 10 characters)');
-    }
-    const [{ v: next }] = await tx`select coalesce(max(version), 0) + 1 v from problem_versions where problem_id = ${problemId}`;
-    const id = await insertVersion(tx, problemId, next, v, actor.id);
-    await audit(tx, actor, 'problem.version', 'problem', problemId, { version: next, reason, roundStatus: p.status });
-    return { id, version: next };
-  });
-}
-
-export async function setProblemActive(ctx: Ctx, actor: Actor, problemId: string, active: boolean, title?: string) {
-  const [p] = await ctx.sql`select p.*, r.status from problems p join rounds r on r.id = p.round_id where p.id = ${problemId}`;
-  if (!p) throw notFound('Problem not found');
-  assertEditable(p.status);
-  await ctx.sql`update problems set active = ${active}, title = ${title?.trim() || p.title} where id = ${problemId}`;
-  await audit(ctx.sql, actor, 'problem.update', 'problem', problemId, { active, title });
 }
 
 export async function adminProblem(db: Db, problemId: string) {
