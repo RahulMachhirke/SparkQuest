@@ -29,3 +29,14 @@ Three directions were mocked (`docs/design-explorations/workspace.html`, screens
 - Numbers use tabular figures; timers and team codes are monospace.
 - Every destructive or competition-changing action has a confirmation that says what will happen, and a reason when it is audited.
 - Mock mode, paused and ended states are always shown as a full-width strip, never only as a toast.
+
+## v2 refresh (2026-12-11, after checkpoint feedback)
+
+The organisers asked for a more modern look. Changes from direction C:
+
+- Inter (UI) and JetBrains Mono (code) replace IBM Plex; Plex Devanagari stays for अन्वय.
+- Light **and dark** themes. Defaults to the system setting; the sun/moon button in every header remembers a choice per browser. The editor's syntax colours follow the theme.
+- Cards with 14 px radius and soft shadows, tinted status badges, segmented tabs, blurred sticky top bar.
+- Brighter ignition orange (`#ea580c`, dark `#f26a1b`). Red is still reserved for errors.
+- Home page is a single splash: a huge ANVAY wordmark whose letters rise in once, one orange sheen across the word after the intro (it does not repeat), and a slow warm aurora (orange, amber, deep orange, light orange; kept subtle at 45% opacity) drifting behind it. Only a sign-in button. Motion is disabled under `prefers-reduced-motion`.
+- The hero bands (home, sign-in side panel, the live-round card) are dark in both themes.

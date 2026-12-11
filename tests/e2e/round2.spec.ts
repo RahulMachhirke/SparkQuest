@@ -12,6 +12,8 @@ const SHOTS = 'artifacts/screenshots';
 mkdirSync(`${SHOTS}/after`, { recursive: true });
 mkdirSync(`${SHOTS}/responsive`, { recursive: true });
 
+test.use({ colorScheme: 'light' });
+
 async function login(page: Page, username: string) {
   await page.goto('/login');
   await page.getByLabel('Username').fill(username);
@@ -45,6 +47,7 @@ test('Round 2 Bug Hunt end to end', async ({ browser }) => {
   // ---------------------------------------------------------------- public pages
   const anon = await browser.newPage();
   await anon.goto('/');
+  await anon.waitForTimeout(2200); // let the logo animation finish
   await shot(anon, '01-landing');
   await anon.goto('/login');
   await shot(anon, '02-login');
@@ -164,6 +167,24 @@ test('Round 2 Bug Hunt end to end', async ({ browser }) => {
     await org.goto('/admin/rounds/r2');
     await shot(org, `round-control-${s.name}`, 'responsive');
     await org.goto('/');
+    await org.waitForTimeout(2200);
     await shot(org, `landing-${s.name}`, 'responsive');
   }
+
+  // ---------------------------------------------------------------- dark theme
+  mkdirSync(`${SHOTS}/dark`, { recursive: true });
+  for (const page of [p, org]) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => localStorage.setItem('anvay-theme', 'dark'));
+  }
+  await p.goto('/app/round/r2');
+  await expect(p.locator('.cm-content')).toBeVisible();
+  await shot(p, 'workspace', 'dark');
+  await p.goto('/app');
+  await shot(p, 'dashboard', 'dark');
+  await org.goto('/admin/submissions');
+  await shot(org, 'admin-submissions', 'dark');
+  await org.goto('/');
+  await org.waitForTimeout(2200);
+  await shot(org, 'landing', 'dark');
 });

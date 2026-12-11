@@ -23,6 +23,7 @@ export default function Dashboard() {
       <main className="page">
         {data.judgeMode === 'mock' && <div style={{ marginBottom: 16 }}><Banner kind="warn">Practice environment: code is checked by a simulated judge, not Judge0. Results here are not real.</Banner></div>}
         <div className="page-head">
+          <span className="team-avatar" aria-hidden>{data.team.name.split(/\s+/).map((w: string) => w[0]).join('').slice(0, 2).toUpperCase()}</span>
           <div>
             <p className="eyebrow mono">{data.team.code}</p>
             <h1>{data.team.name}</h1>
@@ -33,7 +34,7 @@ export default function Dashboard() {
         {live && (
           <section className="now-card" aria-label="Current round">
             <div>
-              <p className="eyebrow">Round {live.seq} in progress</p>
+              <p className="hero-live"><span className="live-dot" /> Round {live.seq} in progress</p>
               <h2>{live.title}</h2>
               <p className="muted small">{live.briefing}</p>
             </div>

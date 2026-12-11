@@ -3,7 +3,7 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { api, errorMessage } from '../lib/api';
 import { useSession } from '../lib/session';
 import { resetEvents } from '../lib/live';
-import { Brand } from '../components/TopBar';
+import { Brand, ThemeToggle } from '../components/TopBar';
 import { Spinner } from '../components/ui';
 
 export default function Login() {
@@ -36,13 +36,19 @@ export default function Login() {
       <div className="auth-side">
         <Brand />
         <div>
-          <p className="eyebrow">Technospark Club · Department of IT · PCCOER, Ravet</p>
-          <h1 className="auth-title">Sign in to the arena</h1>
-          <p className="muted" style={{ marginTop: 8, maxWidth: 360 }}>Use the username and password on your team’s credential slip. Organisers and evaluators use their staff accounts.</p>
+          <p className="hero-kicker">Technospark Club · Department of IT · PCCOER, Ravet</p>
+          <h1 className="auth-title">Sign in to<br />the arena.</h1>
+          <p className="auth-copy">Use the username and password on your team’s credential slip. Organisers and evaluators use their staff accounts.</p>
         </div>
+        <p className="hero-tag">Ignite the impossible.</p>
       </div>
+      <div className="auth-main">
+      <div className="auth-theme"><ThemeToggle /></div>
       <form className="auth-form" onSubmit={submit} noValidate>
-        <h2>Sign in</h2>
+        <div>
+          <h2>Welcome back</h2>
+          <p className="small muted" style={{ marginTop: 4 }}>Sign in with your ANVAY account.</p>
+        </div>
         <div className="field">
           <label htmlFor="u">Username</label>
           <input id="u" className="input mono" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} placeholder="anv007-2" required />
@@ -57,6 +63,7 @@ export default function Login() {
         </button>
         <p className="hint">Lost your slip? Ask the help desk — organisers can reset a member’s password.</p>
       </form>
+      </div>
     </div>
   );
 }

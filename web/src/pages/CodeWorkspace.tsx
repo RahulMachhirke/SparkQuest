@@ -4,7 +4,7 @@ import { Check, ChevronLeft, CloudOff, Copy, Expand, LoaderCircle, Minimize2, Pl
 import { api, errorMessage, newKey } from '../lib/api';
 import { useResource, useTopics } from '../lib/live';
 import { useSession } from '../lib/session';
-import { ConnectionNote } from '../components/TopBar';
+import { ConnectionNote, ThemeToggle } from '../components/TopBar';
 import { Countdown, ErrorState, Loading, Spinner, useConfirm, useToast } from '../components/ui';
 import { LANG_LABEL, ago, time, verdictClass, verdictText } from '../lib/format';
 
@@ -264,6 +264,7 @@ export default function CodeWorkspace({ roundKey }: { roundKey: string }) {
         <ConnectionNote />
         <Countdown status={round.status} endsAt={round.endsAt} remainingSec={round.remainingSec} />
         <span className="small muted nowrap ws-team"><span className="mono">{team?.code}</span> · {user?.displayName}</span>
+        <ThemeToggle />
       </header>
 
       {judgeMode === 'mock' && <div className="strip warn"><TriangleAlert /> Simulated judge: verdicts are generated for testing and are not real Judge0 results.</div>}

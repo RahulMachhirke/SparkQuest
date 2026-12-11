@@ -23,7 +23,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="toasts" role="status" aria-live="polite">
         {items.map((t) => (
-          <div key={t.id} className={`toast ${t.kind === 'err' ? 'err' : ''}`}>
+          <div key={t.id} className={`toast ${t.kind}`}>
             {t.kind === 'err' ? <XCircle /> : t.kind === 'ok' ? <CheckCircle2 /> : <Info />}
             <span>{t.text}</span>
           </div>

@@ -1,8 +1,19 @@
 import type { ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { LogOut, WifiOff } from 'lucide-react';
+import { LogOut, Moon, Sun, WifiOff } from 'lucide-react';
 import { useSession } from '../lib/session';
 import { useConnection } from '../lib/live';
+import { useTheme } from '../lib/theme';
+
+export function ThemeToggle() {
+  const { theme, toggle } = useTheme();
+  const label = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+  return (
+    <button className="btn ghost icon theme-toggle" onClick={toggle} title={label} aria-label={label}>
+      {theme === 'dark' ? <Sun /> : <Moon />}
+    </button>
+  );
+}
 
 export function Brand({ crumb, to = '/' }: { crumb?: string; to?: string }) {
   return (
@@ -47,6 +58,7 @@ export function TopBar({ crumb, nav, right }: { crumb?: string; nav?: { to: stri
       <div className="spacer" />
       {right}
       <ConnectionNote />
+      <ThemeToggle />
       {user && (
         <div className="row small">
           <span className="muted nowrap">{team ? <><span className="mono">{team.code}</span> · {team.name} · </> : null}{user.displayName}</span>
