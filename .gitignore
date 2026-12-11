@@ -9,3 +9,12 @@ test-results/
 playwright-report/
 artifacts/tmp/
 *.log
+
+# editor / OS (from main)
+dist-ssr
+*.local
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.sw?
