@@ -20,7 +20,7 @@ import { evaluationDetail, evaluationQueue, saveEvaluation, setEvaluatorAssignme
 import { forceReleaseLease, manualHandoff, relayStateFor, restoreRevision, setWorkstationMode, tickRelay } from '../services/relay.js';
 import { addAdjustment, buildLeaderboard, finalResults, podiumTies, publishFinalResults, recomputeRound, setFreeze, verifyScores, voidAdjustment } from '../services/scores.js';
 import { applyQualification, qualificationPreview } from '../services/qualification.js';
-import { finaliseQuiz } from '../services/quiz.js';
+import { finaliseQuiz, rapidProgress } from '../services/quiz.js';
 
 const uuid = z.uuid();
 const reason = z.string().trim().min(5, 'Give a reason (at least 5 characters)').max(500);
@@ -330,6 +330,11 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
     });
   });
 
+  api.get<{ Params: { key: string } }>('/admin/rounds/:key/quiz/progress', async (req) => {
+    requireRole(req, ...STAFF);
+    return rapidProgress(ctx, req.params.key);
+  });
+
   api.post<{ Params: { key: string } }>('/admin/rounds/:key/recompute', async (req) => {
     requireRole(req, ...STAFF);
     const n = await recomputeRound(ctx, req.params.key, 'organiser recompute', actorOf(req).id);
@@ -558,7 +563,7 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
     const out = [];
     for (const e of entries) {
       const st = await relayStateFor(ctx, r, e.team_id, null);
-      const members = await ctx.sql`select id, display_name from users where team_id = ${e.team_id} and role = 'participant' order by member_index`;
+      const members = await ctx.sql`select id, display_name from users where team_id = ${e.team_id} and role = 'participant' and not team_login order by member_index`;
       const name = (id: string | null) => members.find((m) => m.id === id)?.display_name ?? null;
       out.push({
         teamId: e.team_id,

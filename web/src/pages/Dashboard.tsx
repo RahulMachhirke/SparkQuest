@@ -6,7 +6,7 @@ import { TopBar } from '../components/TopBar';
 import { Banner, Countdown, ErrorState, Loading, RoundStatus } from '../components/ui';
 import { ago, clock } from '../lib/format';
 
-const AVAILABLE_KINDS = new Set(['code']); // interfaces shipped in this build
+const AVAILABLE_KINDS = new Set(['code', 'quiz']); // interfaces shipped in this build
 
 export default function Dashboard() {
   const { user } = useSession();
@@ -54,7 +54,8 @@ export default function Dashboard() {
             <div className="panel-head"><h2>Rounds</h2></div>
             <ol className="dash-rounds">
               {data.rounds.map((r: any) => {
-                const open = r.entered && ['live', 'paused', 'ended', 'evaluating', 'under_review', 'published'].includes(r.status);
+                // Quiz rounds open their waiting screen once organisers mark the round ready.
+                const open = r.entered && (['live', 'paused', 'ended', 'evaluating', 'under_review', 'published'].includes(r.status) || (r.kind === 'quiz' && r.status === 'ready'));
                 return (
                   <li key={r.key} className={r.entered ? '' : 'not-entered'}>
                     <span className="round-no mono">{r.key === 'tiebreak' ? 'TB' : r.key === 'qualifier' ? 'Q' : String(r.seq).padStart(2, '0')}</span>
@@ -65,7 +66,7 @@ export default function Dashboard() {
                     <RoundStatus status={r.status} />
                     <span className="mono small muted dash-time">{r.status === 'live' || r.status === 'paused' ? <Countdown compact status={r.status} endsAt={r.endsAt} remainingSec={r.remainingSec} /> : clock(r.durationSec)}</span>
                     {open && AVAILABLE_KINDS.has(r.kind) ? (
-                      <Link className="btn sm" to={`/app/round/${r.key}`}>{r.status === 'live' || r.status === 'paused' ? 'Open' : 'Review'}</Link>
+                      <Link className="btn sm" to={`/app/round/${r.key}`}>{r.status === 'live' || r.status === 'paused' ? 'Open' : r.status === 'ready' ? 'Wait here' : 'Review'}</Link>
                     ) : (
                       <span className="btn sm ghost" aria-disabled="true" style={{ visibility: r.entered && !open ? 'visible' : 'hidden' }}><Lock /> Locked</span>
                     )}

@@ -65,6 +65,93 @@ export function markQuiz(questions: QuizQuestionKey[], answers: Map<string, numb
 }
 
 // ---------------------------------------------------------------------------
+// Rapid Fire (Round 1 as designed on the original `main` app)
+// ---------------------------------------------------------------------------
+
+export interface RapidQuestionKey extends QuizQuestionKey {
+  timeLimitSec: number;
+}
+
+/** One stored answer. `elapsedMs` is null when the question timed out before an answer was locked. */
+export interface RapidAnswer {
+  selected: number[];
+  elapsedMs: number | null;
+}
+
+export interface RapidRules {
+  negativeMarking: boolean;
+  /** Bonus per consecutive correct answer beyond the first, as % of the question's points. */
+  streakBonusPct: number;
+}
+
+export interface RapidMark {
+  points: number;
+  outcome: QuizOutcome;
+  speedPoints: number;
+  streakBonus: number;
+  streak: number;
+}
+
+/** Speed share of a correct answer never drops below 10% of the time ratio, as on `main`. */
+const MIN_SPEED_RATIO = 0.1;
+
+/**
+ * Score a rapid-fire attempt. `questions` must be in the order the team was served them,
+ * because the streak bonus depends on order.
+ *
+ * Correct (exact set, in time): points × (0.5 + 0.5 × max(0.1, timeLeft / timeLimit)),
+ * plus (streak − 1) × streakBonusPct% of points. Wrong: 0, or −negativeMarks when negative
+ * marking is on. Timed out or never answered: 0. Anything but a correct answer resets the streak.
+ */
+export function markRapid(questions: RapidQuestionKey[], answers: Map<string, RapidAnswer>, rules: RapidRules) {
+  let score = 0;
+  let correct = 0;
+  let wrong = 0;
+  let unanswered = 0;
+  let streak = 0;
+  let maxStreak = 0;
+  let timeTakenMs = 0;
+  const breakdown: Record<string, RapidMark> = {};
+  for (const q of questions) {
+    const a = answers.get(q.id);
+    const limitMs = q.timeLimitSec * 1000;
+    let mark: RapidMark;
+    if (!a) {
+      mark = { points: 0, outcome: 'unanswered', speedPoints: 0, streakBonus: 0, streak: 0 };
+    } else if (a.elapsedMs === null) {
+      timeTakenMs += limitMs;
+      mark = { points: 0, outcome: 'unanswered', speedPoints: 0, streakBonus: 0, streak: 0 };
+    } else {
+      const elapsed = Math.min(Math.max(a.elapsedMs, 0), limitMs);
+      timeTakenMs += elapsed;
+      const sel = [...new Set(a.selected)].sort((x, y) => x - y);
+      const key = [...new Set(q.correct)].sort((x, y) => x - y);
+      const isCorrect = sel.length > 0 && sel.length === key.length && sel.every((v, i) => v === key[i]);
+      if (isCorrect) {
+        const ratio = Math.max(MIN_SPEED_RATIO, (limitMs - elapsed) / limitMs);
+        const speedPoints = round2(q.marks * (0.5 + 0.5 * ratio));
+        const nextStreak = streak + 1;
+        const streakBonus = round2(((nextStreak - 1) * q.marks * rules.streakBonusPct) / 100);
+        mark = { points: round2(speedPoints + streakBonus), outcome: 'correct', speedPoints, streakBonus, streak: nextStreak };
+      } else if (sel.length === 0) {
+        mark = { points: 0, outcome: 'unanswered', speedPoints: 0, streakBonus: 0, streak: 0 };
+      } else {
+        mark = { points: rules.negativeMarking ? -Math.abs(q.negativeMarks) : 0, outcome: 'wrong', speedPoints: 0, streakBonus: 0, streak: 0 };
+      }
+    }
+    // A question never shown (no answer row) does not break the streak; anything else but a correct answer does.
+    streak = mark.outcome === 'correct' ? mark.streak : a ? 0 : streak;
+    maxStreak = Math.max(maxStreak, streak);
+    breakdown[q.id] = mark;
+    score += mark.points;
+    if (mark.outcome === 'correct') correct++;
+    else if (mark.outcome === 'wrong') wrong++;
+    else unanswered++;
+  }
+  return { score: round2(score), correct, wrong, unanswered, streak, maxStreak, timeTakenMs: Math.round(timeTakenMs), breakdown };
+}
+
+// ---------------------------------------------------------------------------
 // Output comparison
 // ---------------------------------------------------------------------------
 

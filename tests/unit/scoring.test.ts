@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aggregateEvaluations, compareOutput, markQuestion, markQuiz, problemScore, rubricTotal, scoreSubmission, type ScoredSubmission } from '../../server/src/domain/scoring';
+import { aggregateEvaluations, compareOutput, markQuestion, markQuiz, markRapid, type RapidQuestionKey, problemScore, rubricTotal, scoreSubmission, type ScoredSubmission } from '../../server/src/domain/scoring';
 
 const single = { id: 'q1', type: 'single' as const, correct: [2], marks: 4, negativeMarks: 1 };
 const multi = { id: 'q2', type: 'multiple' as const, correct: [0, 2, 3], marks: 6, negativeMarks: 2 };
@@ -126,5 +126,59 @@ describe('rubric', () => {
     expect(aggregateEvaluations([10, 15], 'average')).toBe(12.5);
     expect(aggregateEvaluations([10, 15], 'max')).toBe(15);
     expect(aggregateEvaluations([], 'average')).toBeNull();
+  });
+});
+
+describe('markRapid (Round 1 rules from the original app)', () => {
+  const q = (id: string, type: 'single' | 'multiple', correct: number[], marks = 1000, limit = 20): RapidQuestionKey => ({ id, type, correct, marks, negativeMarks: 250, timeLimitSec: limit });
+  const rules = { negativeMarking: false, streakBonusPct: 5 };
+
+  it('weights correct answers by speed: half the points plus half scaled by time left', () => {
+    const r = markRapid([q('a', 'single', [1])], new Map([['a', { selected: [1], elapsedMs: 5000 }]]), rules);
+    expect(r.breakdown.a!.points).toBe(875); // 1000 × (0.5 + 0.5 × 15/20)
+    expect(r.score).toBe(875);
+  });
+
+  it('never drops below 55% for a correct answer at the buzzer (min speed ratio 0.1)', () => {
+    const r = markRapid([q('a', 'single', [1])], new Map([['a', { selected: [1], elapsedMs: 20000 }]]), rules);
+    expect(r.score).toBe(550);
+  });
+
+  it('adds (streak − 1) × 5% bonus and resets on a miss — 50 points per step at 1000, as on main', () => {
+    const qs = [q('a', 'single', [0]), q('b', 'single', [0]), q('c', 'single', [0]), q('d', 'single', [0])];
+    const ans = new Map([
+      ['a', { selected: [0], elapsedMs: 0 }],
+      ['b', { selected: [0], elapsedMs: 0 }],
+      ['c', { selected: [1], elapsedMs: 0 }],
+      ['d', { selected: [0], elapsedMs: 0 }],
+    ]);
+    const r = markRapid(qs, ans, rules);
+    expect(r.breakdown.a!.streakBonus).toBe(0);
+    expect(r.breakdown.b!.streakBonus).toBe(50);
+    expect(r.breakdown.c!.points).toBe(0);
+    expect(r.breakdown.d!.streakBonus).toBe(0);
+    expect(r.score).toBe(1000 + 1050 + 0 + 1000);
+    expect(r.maxStreak).toBe(2);
+    expect(r.streak).toBe(1);
+  });
+
+  it('needs the exact option set for multi-select; timeouts score zero and count the full limit', () => {
+    const qs = [q('a', 'multiple', [0, 2]), q('b', 'multiple', [0, 2]), q('c', 'single', [1])];
+    const ans = new Map([
+      ['a', { selected: [0], elapsedMs: 1000 }],
+      ['b', { selected: [2, 0], elapsedMs: 10000 }],
+      ['c', { selected: [], elapsedMs: null }],
+    ]);
+    const r = markRapid(qs, ans, rules);
+    expect(r.breakdown.a!.outcome).toBe('wrong');
+    expect(r.breakdown.b!.points).toBe(750);
+    expect(r.breakdown.c!.outcome).toBe('unanswered');
+    expect(r.timeTakenMs).toBe(1000 + 10000 + 20000);
+    expect([r.correct, r.wrong, r.unanswered]).toEqual([1, 1, 1]);
+  });
+
+  it('applies negative marks to wrong answers only when enabled', () => {
+    const r = markRapid([q('a', 'single', [1])], new Map([['a', { selected: [0], elapsedMs: 100 }]]), { ...rules, negativeMarking: true });
+    expect(r.score).toBe(-250);
   });
 });

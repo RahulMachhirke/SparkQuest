@@ -5,7 +5,7 @@ import { actorOf, parse, requireTeam, requireUser } from '../app.js';
 import { badRequest, forbidden } from '../lib/errors.js';
 import { getCompetition } from '../services/competition.js';
 import { getEntry, listRounds, requireParticipantAccess, roundPublicView, tickRounds } from '../services/rounds.js';
-import { getQuizForTeam, saveAnswer, submitQuiz } from '../services/quiz.js';
+import { answerRapid, getQuizForTeam, saveAnswer, submitQuiz } from '../services/quiz.js';
 import { participantProblems } from '../services/content.js';
 import { createSubmission, listTeamSubmissions, participantSubmission, saveDraft } from '../services/submissions.js';
 import { digitalDraw, participantBlindView } from '../services/blind.js';
@@ -20,7 +20,7 @@ export async function participantRoutes(api: FastifyInstance, ctx: Ctx) {
     const u = requireTeam(req);
     await tickRounds(ctx);
     const [team] = await ctx.sql`select id, code, name, college, qualification, advanced, status from teams where id = ${u.teamId}`;
-    const members = await ctx.sql`select id, display_name, member_index, is_leader from users where team_id = ${u.teamId} and role = 'participant' and active order by member_index`;
+    const members = await ctx.sql`select id, display_name, member_index, is_leader from users where team_id = ${u.teamId} and role = 'participant' and active and not team_login order by member_index`;
     const rounds = await listRounds(ctx.sql);
     const now = ctx.clock.now();
     const comp = await getCompetition(ctx.sql);
@@ -63,6 +63,13 @@ export async function participantRoutes(api: FastifyInstance, ctx: Ctx) {
     const u = requireTeam(req);
     const body = parse(z.object({ selected: z.array(z.number().int().min(0).max(20)).max(20), markedReview: z.boolean().default(false) }), req.body);
     return saveAnswer(ctx, req.params.key, u.teamId, u.id, parse(uuid, req.params.qid), body.selected, body.markedReview);
+  });
+
+  // Rapid fire: lock the answer to the question on screen; the reply reveals how it scored.
+  api.post<{ Params: { key: string; qid: string } }>('/rounds/:key/quiz/rapid/:qid', async (req) => {
+    const u = requireTeam(req);
+    const body = parse(z.object({ selected: z.array(z.number().int().min(0).max(20)).max(20) }), req.body);
+    return answerRapid(ctx, req.params.key, u.teamId, u.id, parse(uuid, req.params.qid), body.selected);
   });
 
   api.post<{ Params: { key: string } }>('/rounds/:key/quiz/submit', async (req) => {

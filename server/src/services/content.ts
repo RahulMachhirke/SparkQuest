@@ -23,6 +23,8 @@ export const questionSchema = z
     marks: z.number().min(0).max(100).default(4),
     negativeMarks: z.number().min(0).max(100).default(1),
     explanation: z.string().max(2000).nullish(),
+    /** Rapid fire: seconds allowed for this question. */
+    timeLimitSec: z.number().int().min(5).max(600).default(20),
     active: z.boolean().default(true),
   })
   .refine((q) => q.correct.every((c) => c < q.options.length), { message: 'Correct option index out of range' })
@@ -45,15 +47,16 @@ export async function upsertQuestion(ctx: Ctx, actor: Actor, roundKey: string, i
       [row] = await tx`
         update questions set type = ${input.type}, category = ${input.category}, prompt = ${input.prompt}, code = ${input.code ?? null},
           code_language = ${input.codeLanguage ?? null}, options = ${tx.json(input.options)}, correct = ${tx.json(input.correct)},
-          marks = ${input.marks}, negative_marks = ${input.negativeMarks}, explanation = ${input.explanation ?? null}, active = ${input.active}
+          marks = ${input.marks}, negative_marks = ${input.negativeMarks}, explanation = ${input.explanation ?? null}, active = ${input.active},
+          time_limit_sec = ${input.timeLimitSec}
         where id = ${id} and round_id = ${round.id} returning id`;
       if (!row) throw notFound('Question not found');
     } else {
       const [{ seq }] = await tx`select coalesce(max(seq), 0) + 1 seq from questions where round_id = ${round.id}`;
       [row] = await tx`
-        insert into questions (round_id, seq, type, category, prompt, code, code_language, options, correct, marks, negative_marks, explanation, active)
+        insert into questions (round_id, seq, type, category, prompt, code, code_language, options, correct, marks, negative_marks, explanation, active, time_limit_sec)
         values (${round.id}, ${seq}, ${input.type}, ${input.category}, ${input.prompt}, ${input.code ?? null}, ${input.codeLanguage ?? null},
-                ${tx.json(input.options)}, ${tx.json(input.correct)}, ${input.marks}, ${input.negativeMarks}, ${input.explanation ?? null}, ${input.active})
+                ${tx.json(input.options)}, ${tx.json(input.correct)}, ${input.marks}, ${input.negativeMarks}, ${input.explanation ?? null}, ${input.active}, ${input.timeLimitSec})
         returning id`;
     }
     await audit(tx, actor, id ? 'question.update' : 'question.create', 'question', row.id, { round: roundKey });
@@ -89,9 +92,9 @@ export async function importQuestions(ctx: Ctx, actor: Actor, roundKey: string, 
     for (const q of parsed) {
       s++;
       await tx`
-        insert into questions (round_id, seq, type, category, prompt, code, code_language, options, correct, marks, negative_marks, explanation, active)
+        insert into questions (round_id, seq, type, category, prompt, code, code_language, options, correct, marks, negative_marks, explanation, active, time_limit_sec)
         values (${round.id}, ${s}, ${q.type}, ${q.category}, ${q.prompt}, ${q.code ?? null}, ${q.codeLanguage ?? null},
-                ${tx.json(q.options)}, ${tx.json(q.correct)}, ${q.marks}, ${q.negativeMarks}, ${q.explanation ?? null}, ${q.active})`;
+                ${tx.json(q.options)}, ${tx.json(q.correct)}, ${q.marks}, ${q.negativeMarks}, ${q.explanation ?? null}, ${q.active}, ${q.timeLimitSec})`;
     }
     await audit(tx, actor, 'question.import', 'round', roundKey, { count: parsed.length, replace });
     return parsed.length;

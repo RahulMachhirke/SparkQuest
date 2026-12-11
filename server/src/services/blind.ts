@@ -27,7 +27,7 @@ export async function participantBlindView(ctx: Ctx, key: string, teamId: string
   if (round.kind !== 'blind') throw badRequest('Not a blind coding round');
   const visible = contentVisible(round.status);
   const assignment = await assignmentView(ctx, round.id, teamId, visible);
-  const members = await ctx.sql`select id, display_name from users where team_id = ${teamId} and role = 'participant' and active order by member_index`;
+  const members = await ctx.sql`select id, display_name from users where team_id = ${teamId} and role = 'participant' and active and not team_login order by member_index`;
   let submission: any = null;
   let draft: any = null;
   if (assignment && visible) {
@@ -41,7 +41,8 @@ export async function participantBlindView(ctx: Ctx, key: string, teamId: string
     round: roundPublicView(round, ctx.clock.now(), entry.extraSec),
     settings: { mode: c.mode, execution: c.execution && c.scoring !== 'rubric', syntaxHighlighting: c.syntaxHighlighting, autocomplete: c.autocomplete, drawMethod: c.drawMethod, digitalDrawEnabled: c.drawMethod === 'digital' && c.digitalDrawApproved, languages: c.languages },
     assignment,
-    isAssignedParticipant: !!assignment && assignment.participantId === userId,
+    // One login per team: the team's device is used by whichever member was drawn.
+    isAssignedParticipant: !!assignment,
     members: members.map((m) => ({ id: m.id, name: m.display_name })),
     submission,
     draft,
@@ -62,7 +63,7 @@ export async function digitalDraw(ctx: Ctx, key: string, teamId: string, actor: 
     await tx`select pg_advisory_xact_lock(hashtext(${'draw:' + round.id + ':' + teamId}))`;
     const [existing] = await tx`select 1 from blind_assignments where round_id = ${round.id} and team_id = ${teamId}`;
     if (existing) return { alreadyDrawn: true };
-    const [member] = await tx`select id from users where id = ${participantId} and team_id = ${teamId} and role = 'participant' and active`;
+    const [member] = await tx`select id from users where id = ${participantId} and team_id = ${teamId} and role = 'participant' and active and not team_login`;
     if (!member) throw badRequest('Choose a member of your team');
     const problems = await tx`select id from problems where round_id = ${round.id} and active and current_version_id is not null order by seq`;
     if (!problems.length) throw conflict('No tasks are configured for this round');
@@ -86,7 +87,7 @@ export async function recordAssignment(ctx: Ctx, actor: Actor, key: string, inpu
     const [p] = await tx`select 1 from problems where id = ${input.problemId} and round_id = ${round.id}`;
     if (!p) throw notFound('Task not found');
     if (input.participantId) {
-      const [m] = await tx`select 1 from users where id = ${input.participantId} and team_id = ${input.teamId}`;
+      const [m] = await tx`select 1 from users where id = ${input.participantId} and team_id = ${input.teamId} and not team_login`;
       if (!m) throw badRequest('Participant is not in this team');
     }
     const [existing] = await tx`select * from blind_assignments where round_id = ${round.id} and team_id = ${input.teamId}`;

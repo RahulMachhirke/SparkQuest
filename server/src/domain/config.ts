@@ -76,6 +76,16 @@ export const rubricSchema = z
   .min(1);
 
 export const quizConfigSchema = z.object({
+  /**
+   * exam: one timer for the round, free navigation, submit at the end.
+   * rapid: the Round 1 format from the original app: one question at a time with its own timer,
+   * speed-weighted points and streak bonuses; the answer is revealed once it is locked.
+   */
+  mode: z.enum(['exam', 'rapid']).default('exam'),
+  /** rapid: bonus per consecutive correct answer, as a percentage of the question's points. */
+  streakBonusPct: z.number().min(0).max(100).default(5),
+  /** rapid: show the correct options and explanation after each locked answer. */
+  revealAfterAnswer: z.boolean().default(true),
   negativeMarking: z.boolean().default(false),
   /** none: any wrong/missing option = 0. proportional: fraction of correct options picked, zero if any wrong option picked. */
   multiPartial: z.enum(['none', 'proportional']).default('none'),

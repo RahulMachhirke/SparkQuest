@@ -21,7 +21,7 @@ function marker(pos: RelayPosition): number {
 export async function ensureSession(db: Db, round: Round, teamId: string) {
   const [s] = await db`select * from relay_sessions where round_id = ${round.id} and team_id = ${teamId}`;
   if (s) return s;
-  const members = await db`select id from users where team_id = ${teamId} and role = 'participant' and active order by member_index`;
+  const members = await db`select id from users where team_id = ${teamId} and role = 'participant' and active and not team_login order by member_index`;
   if (!members.length) throw badRequest('Team has no active members');
   const schedule = buildSchedule(members.map((m) => m.id), round.config.slots);
   const [problem] = await db`select pv.starter_code from problems p join problem_versions pv on pv.id = p.current_version_id where p.round_id = ${round.id} and p.active order by p.seq limit 1`;
@@ -47,8 +47,12 @@ export async function relayStateFor(ctx: Ctx, round: Round, teamId: string, user
   const live = acceptingWork(timerOf(round), now, entry?.extra_sec ?? 0);
   const leaseActive = session.lease_user_id && session.lease_expires_at && new Date(session.lease_expires_at) > now;
   let canEdit = false;
+  // One login per team: the signed-in team account is the team's workstation, so it may edit in
+  // every relay slot (members hand over the keyboard). Member ids still drive the slot schedule.
+  const [who] = userId ? await db`select team_login from users where id = ${userId}` : [];
+  const teamDevice = !!who?.team_login;
   if (live && userId) {
-    if (editor.mode === 'slot') canEdit = editor.userId === userId || session.workstation_mode;
+    if (editor.mode === 'slot') canEdit = editor.userId === userId || session.workstation_mode || teamDevice;
     else if (editor.mode === 'lease') canEdit = !!leaseActive && session.lease_user_id === userId;
   }
   return { session, position, editor, canEdit, live, leaseHolder: leaseActive ? session.lease_user_id : null, leaseExpiresAt: leaseActive ? session.lease_expires_at : null };
@@ -58,7 +62,7 @@ export async function participantRelayView(ctx: Ctx, key: string, teamId: string
   const { round, entry } = await requireParticipantAccess(ctx.sql, key, teamId);
   if (round.kind !== 'relay') throw badRequest('Not a relay round');
   const st = await relayStateFor(ctx, round, teamId, userId);
-  const members = await ctx.sql`select id, display_name, member_index from users where team_id = ${teamId} and role = 'participant' order by member_index`;
+  const members = await ctx.sql`select id, display_name, member_index from users where team_id = ${teamId} and role = 'participant' and not team_login order by member_index`;
   const revisions = await ctx.sql`select id, version, reason, phase, slot, user_id, created_at from relay_revisions where round_id = ${round.id} and team_id = ${teamId} and reason <> 'save' order by created_at desc limit 50`;
   return {
     roundExtraSec: entry.extraSec,

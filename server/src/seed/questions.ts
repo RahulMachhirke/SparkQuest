@@ -1,14 +1,25 @@
 import type { QuestionInput } from '../services/content.js';
 
 /** Demonstration question banks. Replace before the event via Admin → Rounds → Questions → Import. */
-type Q = Omit<QuestionInput, 'marks' | 'negativeMarks' | 'active' | 'category'> & { category?: string; marks?: number; negativeMarks?: number };
+type Q = Omit<QuestionInput, 'marks' | 'negativeMarks' | 'active' | 'category' | 'timeLimitSec'> & { category?: string; marks?: number; negativeMarks?: number };
 
 const q = (x: Q): QuestionInput => {
   const multi = x.type === 'multiple';
-  return { ...x, category: x.category ?? 'General', active: true, marks: x.marks ?? (multi ? 6 : 4), negativeMarks: x.negativeMarks ?? (multi ? 2 : 1) };
+  return { ...x, category: x.category ?? 'General', active: true, marks: x.marks ?? (multi ? 6 : 4), negativeMarks: x.negativeMarks ?? (multi ? 2 : 1), timeLimitSec: 20 };
 };
 
-export const RAPID_FIRE: QuestionInput[] = [
+/** The three Round 1 questions from the original `main` app, with their own time limits. */
+const FROM_MAIN: QuestionInput[] = [
+  { ...q({ type: 'single', category: 'C', prompt: 'What will be the output of the following C code snippet?', code: 'int a = 5;\nprintf("%d %d %d", a++, ++a, a);', codeLanguage: 'c', options: ['5 7 7', 'Undefined Behavior', '5 6 7', '7 7 7'], correct: [1], explanation: 'Modifying a variable multiple times between sequence points causes undefined behavior in standard C.' }), timeLimitSec: 20 },
+  { ...q({ type: 'multiple', category: 'Data structures', prompt: 'Which of the following data structures can be used to implement a Priority Queue? (Select ALL that apply)', options: ['Binary Heap', 'Unsorted Array / Linked List', 'Self-Balancing Binary Search Tree (AVL / Red-Black)', 'Standard FIFO Queue without priority comparison'], correct: [0, 1, 2], explanation: 'Binary heaps (O(log n)), balanced BSTs (O(log n)) and plain arrays (O(n) search) can all implement priority queues. A plain FIFO queue cannot maintain priority.' }), timeLimitSec: 25 },
+  { ...q({ type: 'single', category: 'Networks', prompt: 'Which transport-layer protocol is connection-oriented and guarantees ordered, error-checked packet delivery?', options: ['User Datagram Protocol (UDP)', 'Transmission Control Protocol (TCP)', 'Internet Control Message Protocol (ICMP)', 'Address Resolution Protocol (ARP)'], correct: [1], explanation: 'TCP uses a 3-way handshake, sequence numbers and retransmission to guarantee in-order delivery.' }), timeLimitSec: 15 },
+];
+
+/**
+ * Round 1 (rapid fire) demo bank: 10 points per question before speed weighting, no negative
+ * marking, 20 s for single-answer and 30 s for multi-answer questions.
+ */
+export const RAPID_FIRE: QuestionInput[] = [...FROM_MAIN, ...[
   q({ type: 'single', category: 'Algorithms', prompt: 'What is the worst-case time complexity of binary search on a sorted array of n elements?', options: ['O(n)', 'O(log n)', 'O(n log n)', 'O(1)'], correct: [1] }),
   q({ type: 'multiple', category: 'Algorithms', prompt: 'Which of these sorting algorithms are stable in their standard form?', options: ['Merge sort', 'Insertion sort', 'Quick sort', 'Heap sort', 'Bubble sort'], correct: [0, 1, 4] }),
   q({ type: 'single', category: 'C', prompt: 'What does this print?', code: 'int a = 7, b = 2;\nprintf("%d %d", a / b, a % b);', codeLanguage: 'c', options: ['3.5 1', '3 1', '3 0', '4 1'], correct: [1] }),
@@ -39,7 +50,7 @@ export const RAPID_FIRE: QuestionInput[] = [
   q({ type: 'multiple', category: 'Algorithms', prompt: 'Which sorting algorithms have O(n log n) worst-case time?', options: ['Merge sort', 'Heap sort', 'Quick sort', 'Insertion sort', 'Selection sort'], correct: [0, 1] }),
   q({ type: 'single', category: 'Tools', prompt: 'Which command creates a new Git branch and switches to it?', options: ['git branch -m feature', 'git checkout -b feature', 'git merge feature', 'git stash feature'], correct: [1] }),
   q({ type: 'single', category: 'Java', prompt: 'What does this print?', code: 'System.out.println(10 + 20 + "AB" + 10 + 20);', codeLanguage: 'java', options: ['30AB30', '1020AB1020', '30AB1020', 'Compilation error'], correct: [2] }),
-];
+].map((x) => ({ ...x, timeLimitSec: x.type === 'multiple' ? 30 : 20 }))].map((x) => ({ ...x, marks: 10, negativeMarks: 0 }));
 
 export const QUALIFIER: QuestionInput[] = [
   q({ type: 'single', prompt: 'Which keyword defines a function in Python?', options: ['func', 'def', 'function', 'lambda only'], correct: [1] }),

@@ -26,6 +26,11 @@ export async function login(ctx: Ctx, username: string, password: string, meta: 
     await audit(ctx.sql, { id: u?.id ?? null, role: 'anonymous', ip: meta.ip }, 'auth.login_failed', 'user', u?.id ?? null, { username: uname.slice(0, 40) });
     throw unauthorized('Incorrect username or password');
   }
+  // One login per team: member roster rows never sign in, even if an older database gave them passwords.
+  if (u.role === 'participant' && !u.team_login) {
+    await audit(ctx.sql, { id: u.id, role: 'anonymous', ip: meta.ip }, 'auth.login_failed', 'user', u.id, { username: uname.slice(0, 40), reason: 'member_account' });
+    throw unauthorized('Sign in with your team login (for example anv001), not a member account');
+  }
   if (u.role === 'participant' && u.team_status !== 'verified') throw unauthorized('Your team has not been verified yet');
   const cfg = await getConfig(ctx.sql);
   if (u.role === 'participant' && cfg.sessions.singleDevice) {
@@ -43,11 +48,11 @@ export async function login(ctx: Ctx, username: string, password: string, meta: 
 export async function sessionFromToken(ctx: Ctx, token: string | undefined): Promise<SessionUser | null> {
   if (!token || token.length > 100) return null;
   const [s] = await ctx.sql`
-    select s.id sid, s.last_seen_at, u.id, u.username, u.display_name, u.role, u.team_id, u.active, t.status team_status
+    select s.id sid, s.last_seen_at, u.id, u.username, u.display_name, u.role, u.team_id, u.active, u.team_login, t.status team_status
     from sessions s join users u on u.id = s.user_id left join teams t on t.id = u.team_id
     where s.token_hash = ${tokenHash(token, ctx.env.SESSION_SECRET)} and s.revoked_at is null and s.expires_at > now()`;
   if (!s || !s.active) return null;
-  if (s.role === 'participant' && s.team_status !== 'verified') return null;
+  if (s.role === 'participant' && (s.team_status !== 'verified' || !s.team_login)) return null;
   if (Date.now() - new Date(s.last_seen_at).getTime() > 60_000) {
     ctx.sql`update sessions set last_seen_at = now() where id = ${s.sid}`.catch(() => {});
   }

@@ -89,7 +89,7 @@ test('Round 2 Bug Hunt end to end', async ({ browser }) => {
   // ---------------------------------------------------------------- participant works the round
   const ctxP = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const p = await ctxP.newPage();
-  await login(p, 'anv001-1');
+  await login(p, 'anv001');
   await expect(p.getByRole('link', { name: /Enter round/ })).toBeVisible();
   await shot(p, '08-participant-dashboard-live');
 

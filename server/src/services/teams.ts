@@ -29,6 +29,22 @@ export const registrationSchema = z.object({
 
 export type RegistrationInput = z.infer<typeof registrationSchema>;
 
+/** Username of a team's single login account: the team code without the dash (ANV-001 → anv001). */
+export const teamLoginUsername = (code: string) => code.toLowerCase().replace('-', '');
+
+/** Create the team's login account if it does not exist yet (one per team; members do not sign in). */
+export async function ensureTeamLogin(db: Db, teamId: string) {
+  const [t] = await db`select code, name from teams where id = ${teamId}`;
+  if (!t) throw notFound('Team not found');
+  await db`
+    insert into users (username, display_name, role, team_id, member_index, team_login)
+    values (${teamLoginUsername(t.code)}, ${t.name}, 'participant', ${teamId}, null, true)
+    on conflict do nothing`;
+  const [u] = await db`select * from users where team_id = ${teamId} and team_login`;
+  if (!u) throw conflict(`Username ${teamLoginUsername(t.code)} is already taken`);
+  return u;
+}
+
 export async function nextTeamCode(db: Db) {
   const [{ n }] = await db`select nextval('team_code_seq')::int n`;
   return `ANV-${String(n).padStart(3, '0')}`;
@@ -57,6 +73,7 @@ export async function registerTeam(ctx: Ctx, input: RegistrationInput, actor: Ac
         values (${`${code.toLowerCase().replace('-', '')}-${i}`}, ${m.name}, 'participant', ${team.id}, ${i}, ${i === 1}, ${m.email || null}, ${m.phone || null}, ${m.year || null}, null)`;
       i++;
     }
+    await ensureTeamLogin(tx, team.id);
     const [{ count }] = await tx`select count(*)::int count from teams where status in ('registered','verified')`;
     await audit(tx, actor, 'team.register', 'team', team.id, { code, name: input.teamName, members: input.members.length });
     await ctx.bus.publish(tx, 'staff');
@@ -66,7 +83,9 @@ export async function registerTeam(ctx: Ctx, input: RegistrationInput, actor: Ac
 
 export async function listTeams(db: Db) {
   const teams = await db`select * from teams order by code`;
-  const members = await db`select id, team_id, username, display_name, member_index, is_leader, email, phone, year_of_study, active, password_hash is not null has_credentials from users where role = 'participant' order by member_index`;
+  const members = await db`select id, team_id, username, display_name, member_index, is_leader, email, phone, year_of_study, active, password_hash is not null has_credentials from users where role = 'participant' and not team_login order by member_index`;
+  const logins = await db`select team_id, username, active, password_hash is not null has_credentials from users where team_login`;
+  const lMap = new Map(logins.map((l) => [l.team_id, l]));
   const sessions = await db`select u.team_id, count(*)::int n, max(s.last_seen_at) last_seen from sessions s join users u on u.id = s.user_id where s.revoked_at is null and s.expires_at > now() group by u.team_id`;
   const sMap = new Map(sessions.map((s) => [s.team_id, s]));
   return teams.map((t) => ({
@@ -88,6 +107,7 @@ export async function listTeams(db: Db) {
     verifiedAt: t.verified_at,
     activeSessions: sMap.get(t.id)?.n ?? 0,
     lastSeenAt: sMap.get(t.id)?.last_seen ?? null,
+    login: lMap.has(t.id) ? { username: lMap.get(t.id)!.username, hasCredentials: lMap.get(t.id)!.has_credentials, active: lMap.get(t.id)!.active } : null,
     members: members.filter((m) => m.team_id === t.id).map((m) => ({ id: m.id, username: m.username, name: m.display_name, index: m.member_index, isLeader: m.is_leader, email: m.email, phone: m.phone, year: m.year_of_study, active: m.active, hasCredentials: m.has_credentials })),
   }));
 }
@@ -108,7 +128,7 @@ export async function updateTeam(ctx: Ctx, actor: Actor, id: string, patch: { na
     };
     const fee = next.is_host_college === t.is_host_college ? t.fee_amount : next.is_host_college ? cfg.fees.host : cfg.fees.external;
     if (next.status === 'verified' && t.status !== 'verified') {
-      const [{ n }] = await tx`select count(*)::int n from users where team_id = ${id} and active`;
+      const [{ n }] = await tx`select count(*)::int n from users where team_id = ${id} and active and not team_login`;
       if (n < cfg.teamSize.min || n > cfg.teamSize.max) throw badRequest(`Team has ${n} active members; ${cfg.teamSize.min}–${cfg.teamSize.max} required`);
     }
     await tx`
@@ -117,6 +137,7 @@ export async function updateTeam(ctx: Ctx, actor: Actor, id: string, patch: { na
         verified_at = case when ${next.status} = 'verified' and status <> 'verified' then now() else verified_at end,
         verified_by = case when ${next.status} = 'verified' and status <> 'verified' then ${actor.id}::uuid else verified_by end
       where id = ${id}`;
+    await tx`update users set display_name = ${next.name} where team_id = ${id} and team_login`;
     if (next.status !== 'verified' && t.status === 'verified') {
       await tx`update sessions set revoked_at = now() where revoked_at is null and user_id in (select id from users where team_id = ${id})`;
     }
@@ -140,7 +161,7 @@ export async function addMember(ctx: Ctx, actor: Actor, teamId: string, name: st
     const [t] = await tx`select code from teams where id = ${teamId} for update`;
     if (!t) throw notFound('Team not found');
     const cfg = (await getCompetition(tx)).config;
-    const [{ n, mx }] = await tx`select count(*) filter (where active)::int n, coalesce(max(member_index),0)::int mx from users where team_id = ${teamId}`;
+    const [{ n, mx }] = await tx`select count(*) filter (where active)::int n, coalesce(max(member_index),0)::int mx from users where team_id = ${teamId} and not team_login`;
     if (n >= cfg.teamSize.max) throw badRequest(`Teams may have at most ${cfg.teamSize.max} members`);
     const idx = mx + 1;
     await tx`insert into users (username, display_name, role, team_id, member_index) values (${`${t.code.toLowerCase().replace('-', '')}-${idx}`}, ${name.trim()}, 'participant', ${teamId}, ${idx})`;
@@ -149,8 +170,9 @@ export async function addMember(ctx: Ctx, actor: Actor, teamId: string, name: st
 }
 
 /**
- * Issue (or reset) login credentials for a verified team. Plain passwords are returned exactly
- * once for printing and are never stored; existing sessions of reset members are revoked.
+ * Issue (or reset) the login for verified teams: one username and password per team. Plain
+ * passwords are returned exactly once for printing and are never stored; the team's existing
+ * sessions are revoked on reset.
  */
 export async function issueCredentials(ctx: Ctx, actor: Actor, teamIds: string[], opts: { resetExisting: boolean }) {
   const out: { teamCode: string; teamName: string; members: { name: string; username: string; password: string }[] }[] = [];
@@ -159,14 +181,13 @@ export async function issueCredentials(ctx: Ctx, actor: Actor, teamIds: string[]
       const [t] = await tx`select * from teams where id = ${teamId}`;
       if (!t) throw notFound('Team not found');
       if (t.status !== 'verified') throw conflict(`${t.code} is not verified`);
-      const members = await tx`select * from users where team_id = ${teamId} and active order by member_index`;
+      const login = await ensureTeamLogin(tx, teamId);
       const issued: { name: string; username: string; password: string }[] = [];
-      for (const m of members) {
-        if (m.password_hash && !opts.resetExisting) continue;
+      if (!login.password_hash || opts.resetExisting) {
         const password = generatePassword(10);
-        await tx`update users set password_hash = ${await hashPassword(password)} where id = ${m.id}`;
-        await tx`update sessions set revoked_at = now() where user_id = ${m.id} and revoked_at is null`;
-        issued.push({ name: m.display_name, username: m.username, password });
+        await tx`update users set password_hash = ${await hashPassword(password)}, active = true where id = ${login.id}`;
+        await tx`update sessions set revoked_at = now() where user_id = ${login.id} and revoked_at is null`;
+        issued.push({ name: t.name, username: login.username, password });
       }
       await audit(tx, actor, 'team.credentials', 'team', teamId, { issued: issued.length, reset: opts.resetExisting });
       out.push({ teamCode: t.code, teamName: t.name, members: issued });

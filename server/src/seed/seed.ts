@@ -43,7 +43,7 @@ const COLLEGES = ['PCCOER, Ravet', 'PCCOE, Akurdi', 'DYPIEMR, Akurdi', 'VIT, Pun
 
 /**
  * Register `count` demonstration teams with a deterministic mix of 2-, 3- and 4-member teams.
- * Optionally verifies them and sets every member's password to `password` (demo only).
+ * Optionally verifies them and sets each team login's password to `password` (demo only).
  */
 export async function seedTeams(ctx: Ctx, count: number, opts: { verify: boolean; password?: string }) {
   const sizes = [4, 3, 2, 4, 3];
@@ -67,7 +67,7 @@ export async function seedTeams(ctx: Ctx, count: number, opts: { verify: boolean
     );
     if (opts.verify) {
       await ctx.sql`update teams set status = 'verified', verified_at = now(), fee_paid = true, payment_ref = ${'DEMO-' + t.code} where id = ${t.id}`;
-      if (hash) await ctx.sql`update users set password_hash = ${hash} where team_id = ${t.id}`;
+      if (hash) await ctx.sql`update users set password_hash = ${hash} where team_id = ${t.id} and team_login`;
     }
     created.push({ id: t.id, code: t.code, name: t.name, size });
   }

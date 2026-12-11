@@ -75,7 +75,7 @@ export async function getRoundById(db: Db, id: string): Promise<Round> {
 /** Default round definitions. Durations not fixed by the proposal are demonstration defaults. */
 export const DEFAULT_ROUNDS: { key: string; seq: number; title: string; kind: RoundKind; durationSec: number; enabled: boolean; config: any }[] = [
   { key: 'qualifier', seq: 0, title: 'Qualification Quiz', kind: 'quiz', durationSec: 30 * 60, enabled: false, config: { weight: 0, eligibility: 'all', briefing: 'Contingency qualification quiz: 30 technical questions. Used only if organisers choose this qualification method.' } },
-  { key: 'r1', seq: 1, title: 'Rapid Fire', kind: 'quiz', durationSec: 20 * 60, enabled: true, config: { weight: 1, eligibility: 'qualified', briefing: 'Technical multiple-choice round. Some questions have more than one correct option.' } },
+  { key: 'r1', seq: 1, title: 'Rapid Fire', kind: 'quiz', durationSec: 20 * 60, enabled: true, config: { mode: 'rapid', weight: 1, eligibility: 'qualified', briefing: 'One question at a time, each with its own timer. Faster correct answers earn more points and correct answers in a row add a streak bonus. Some questions have more than one correct option.' } },
   { key: 'r2', seq: 2, title: 'Bug Hunt', kind: 'code', durationSec: 45 * 60, enabled: true, config: { weight: 1, eligibility: 'qualified', briefing: 'Each problem ships with broken code. Find and fix the syntax, runtime and logic errors, then submit.' } },
   { key: 'r3', seq: 3, title: 'Blind Coding', kind: 'blind', durationSec: 15 * 60, enabled: true, config: { weight: 1, eligibility: 'qualified', briefing: 'One member per team writes a program in a randomly assigned language without seeing the output.' } },
   { key: 'r4', seq: 4, title: 'Reverse Logic', kind: 'manual', durationSec: 20 * 60, enabled: true, config: { weight: 1, eligibility: 'advanced', briefing: 'Pen-and-paper round. Read the code listing and write the step-by-step algorithm it implements.' } },
@@ -245,10 +245,19 @@ export async function transitionRound(ctx: Ctx, key: string, action: RoundAction
       case 'pause': {
         const rem = remainingSec(timerOf(r), now);
         await tx`update rounds set status = 'paused', ends_at = null, remaining_at_pause_sec = ${rem} where id = ${r.id}`;
+        // Rapid fire: freeze each team's per-question timer too.
+        if (r.kind === 'quiz') {
+          await tx`update quiz_answers set paused_elapsed_ms = greatest(0, floor(extract(epoch from (${now}::timestamptz - served_at)) * 1000))::int
+                   where round_id = ${r.id} and served_at is not null and not locked`;
+        }
         break;
       }
       case 'resume':
         await tx`update rounds set status = 'live', ends_at = ${new Date(now.getTime() + (r.remainingAtPauseSec ?? 0) * 1000)}, remaining_at_pause_sec = null where id = ${r.id}`;
+        if (r.kind === 'quiz') {
+          await tx`update quiz_answers set served_at = ${now}::timestamptz - make_interval(secs => paused_elapsed_ms / 1000.0), paused_elapsed_ms = null
+                   where round_id = ${r.id} and paused_elapsed_ms is not null and not locked`;
+        }
         break;
       case 'end':
         await tx`update rounds set status = 'ended', ended_at = ${now}, ends_at = coalesce(least(ends_at, ${now}), ${now}), remaining_at_pause_sec = null where id = ${r.id}`;

@@ -31,7 +31,7 @@ const [{ n }] = await ctx.sql`select count(*)::int n from teams`;
 const password = process.env.DEMO_PASSWORD ?? 'anvay-demo-2026';
 if (n === 0) {
   const teams = await seedTeams(ctx, count, { verify: true, password });
-  console.log(`Seeded ${teams.length} verified demo teams. Participant usernames look like anv001-1 … password: ${password}`);
+  console.log(`Seeded ${teams.length} verified demo teams. Team logins are anv001 … anv${String(count).padStart(3, '0')} (one per team), password: ${password}`);
 } else {
   console.log(`Teams already exist (${n}); skipping team seed.`);
 }

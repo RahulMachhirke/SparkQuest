@@ -18,8 +18,8 @@ async function submit(c: Client, problemSlug: string, source: string, kind: 'run
 beforeAll(async () => {
   h = await createHarness({ teams: 3 });
   org = await h.login('organiser');
-  t1 = await h.login('anv001-1');
-  t2 = await h.login('anv002-1');
+  t1 = await h.login('anv001');
+  t2 = await h.login('anv002');
 });
 afterAll(async () => h?.close());
 
