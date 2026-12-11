@@ -1,4 +1,4 @@
-# Local development database only. Production uses Supabase (see docs/DEPLOYMENT.md).
+# Local development and test database. Production can use Supabase instead (README → Using Supabase).
 services:
   postgres:
     image: postgres:16-alpine
@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: anvay
       POSTGRES_DB: anvay
     ports:
-      - "54329:5432"
+      - "${ANVAY_PG_PORT:-54329}:5432"   # set ANVAY_PG_PORT in .env if 54329 is taken or reserved (Windows)
     volumes:
       - anvay-pg:/var/lib/postgresql/data
 volumes:

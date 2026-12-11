@@ -132,7 +132,22 @@ The original brief also asks for:
 - CSV import accepts a template and matches header names loosely. Each row shows its own result.
 - Credentials can be generated, or reset, in bulk.
   - Passwords are shown once, as printable slips and as a CSV download. Only hashes are stored.
-- Usernames follow the pattern `anv<team>-<member>`.
+- **One login per team** (decided 2026-12-12). The username is `anv<team number>` (`anv007` for
+  ANV-007), stored as a `users` row with `team_login = true`. Member rows remain for the roster and
+  cannot sign in. A new sign-in revokes the team's older sessions.
+
+**Merge of `main` and `arya` (branch `merged`, 2026-12-12)**
+
+- `arya` is the base: its server, auth, database, Round 2 and style.
+- From `main`: Round 1 rapid fire (per-question timer, speed points, streaks, sounds, confetti,
+  room monitor, question bank) rebuilt on the server, and the leaderboard search, podium and
+  quick score adjustment (now audited adjustments).
+- `main`'s original files are under `legacy/main-app/`, unchanged and not built.
+- Migration `003_team_login_rapid_fire.sql` adds the team logins and the rapid-fire columns.
+- Round 1 is in `services/quiz.ts` (`getRapidForTeam`, `answerRapid`, `rapidProgress`),
+  scoring in `domain/scoring.ts` (`markRapid`), UI in `web/src/pages/QuizPage.tsx` and
+  `web/src/pages/admin/QuizAdmin.tsx`. Tests: `tests/integration/round1.test.ts`.
+- Pausing a rapid round freezes each team's question timer; resuming gives the time back.
 
 ### Test results (2026-12-11)
 
@@ -150,19 +165,15 @@ The original brief also asks for:
 
 ## 3. What to build next (in priority order)
 
-1. **Round 1 — Rapid Fire participant UI.**
-   - Show one question at a time against a server timer.
-   - Save each answer immediately.
-   - Never send the answer key to the client.
-   - Add an organiser screen to manage questions and view results.
-   - The API is in `server/src/services/quiz.ts` and the quiz endpoints in `routes/admin.ts` and
-     `routes/participant.ts`.
+1. ~~Round 1 — Rapid Fire~~ done in the merge (see above). Still open: write the real
+   question set with the event team (seed questions are placeholders, 10 points each).
 2. **Round 3 — Blind Coding UI.**
    - Reuse `CodeWorkspace.tsx`, with output hidden and Run disabled or limited by config.
    - Service: `blind.ts`.
 3. **Round 5 — Relay UI.**
    - The 10 / 20 / 10 minute legs come from the server schedule (`relay.ts`).
-   - Only the active member may edit.
+   - With one login per team, the team account edits during every leg; the screen shows whose
+     turn it is.
    - The code carries over at each hand-off.
 4. **Round 4 — Reverse Logic evaluator UI.**
    - Organisers upload or record each team's paper answers.
@@ -235,7 +246,8 @@ npm run typecheck && npm test && npm run test:e2e
 
 - Demo password for every seeded account: `anvay-demo-2026`.
 - Staff accounts: `admin`, `organiser`, `evaluator`.
-- Participant accounts: `anv001-1` … `anv015-4`.
+- Team logins: `anv001` … `anv015` (one per team).
+- Supabase instead of Docker: see README → Using Supabase.
 
 ---
 

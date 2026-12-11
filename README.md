@@ -6,7 +6,8 @@ Department of Information Technology, PCCOER Ravet. This repository is the platf
 It covers:
 
 - registration and team verification
-- printable team credentials
+- one login per team, with printable credentials
+- Round 1 rapid fire (timed multiple choice, speed and streak scoring)
 - round control with a server-authoritative timer
 - a Judge0 code-evaluation pipeline
 - deterministic scoring and a live leaderboard
@@ -18,10 +19,15 @@ It covers:
 | Area | State |
 | --- | --- |
 | Core engine (auth, roles, timer, scoring ledger, audit log, live updates) | Done |
+| Round 1 — Rapid Fire (per-question timer, speed points, streaks, live room monitor, question bank) | Done, scored on the server |
 | Round 2 — Bug Hunt (code editor, run, submit, Judge0 verdicts) | Done, tested end to end on real compilers |
-| Team management, CSV import and credential slips | Done |
-| Organiser console (rounds, submissions, leaderboard, settings) | Done |
-| Rounds 1, 3, 4, 5 and the tie-break Algorithm Sprint | Server side done; participant UI in progress |
+| Team management, CSV import and credential slips (one login per team) | Done |
+| Organiser console (rounds, submissions, leaderboard with audited adjustments, settings) | Done |
+| Rounds 3, 4, 5 and the tie-break Algorithm Sprint | Server side done; participant UI in progress |
+
+This branch merges two earlier lines of work: the `arya` platform (base, auth, Round 2, style) and
+the `main` app (Round 1, leaderboard ideas). The `main` app is kept unchanged under
+[`legacy/main-app`](legacy/README.md) for reference; nothing there is built or run.
 
 **Picking up this work (human or AI)? Read [HANDOFF.md](HANDOFF.md) first.** It covers context, what is left, and rules that must not be broken.
 
@@ -32,12 +38,15 @@ UI system: [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
 
 - **Front end:** React 18, Vite, CodeMirror 6, light and dark themes.
 - **API:** Node.js with Fastify, plus a separate evaluation worker.
-- **Database:** PostgreSQL. Local Docker for development; Supabase works in production.
+- **Database:** PostgreSQL. Local Docker for development and tests, or a Supabase project
+  (used as plain Postgres; see [Using Supabase](#using-supabase)).
+- **Auth:** the API's own accounts (scrypt-hashed passwords, HTTP-only session cookie, roles
+  admin / organiser / evaluator / participant). One sign-in serves both databases.
 - **Code execution:** Judge0, or the bundled Judge0-compatible runner in [`tools/judge-runner`](tools/judge-runner/README.md).
 
 ## Run it locally
 
-**Requirements:** Node.js 22 or newer, Docker, git.
+**Requirements:** Node.js 22 or newer (the current LTS works), Docker, git.
 
 ```bash
 git clone -b arya https://github.com/RahulMachhirke/SparkQuest.git anvay
@@ -54,7 +63,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 Start the database, install dependencies and load demo data:
 
 ```bash
-docker compose up -d             # Postgres on localhost:54329
+docker compose up -d             # Postgres on localhost:54329 (ANVAY_PG_PORT in .env to change)
 npm install
 npm run seed:demo -- --reset     # schema, demo problems, 15 demo teams, staff accounts
 ```
@@ -69,6 +78,41 @@ Open **http://localhost:5173**.
 
 `npm run seed:demo -- --reset` wipes the database and starts over. It refuses to run against
 anything other than a local database.
+
+On Windows, Docker may report that port 54329 is reserved ("access permissions" or "port is
+already allocated"). Set `ANVAY_PG_PORT=55432` in `.env`, use the same port in `DATABASE_URL`, and run
+`docker compose up -d` again.
+
+### Using Supabase
+
+Supabase is used as a hosted Postgres only. Sign-in, roles and every rule stay in this server, so
+answer keys, hidden tests and Judge0 credentials never reach the browser. There is no Supabase Auth,
+no row-level security to set up and no client key in the web app.
+
+1. Create a project. In **Project → Connect**, copy the **Transaction pooler** string (port 6543)
+   and the **Session pooler** string (port 5432), and put in your database password.
+2. In `.env`:
+
+   ```
+   DATABASE_URL=postgres://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres
+   DATABASE_LISTEN_URL=postgres://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+   DATABASE_SSL=require
+   ```
+
+3. Start the app (`npm run dev`, or `npm start` in production). It creates the tables on first
+   start, the same migrations as Docker. Then create the first admin with `npm run create-admin`.
+
+Notes:
+
+- Port 6543 does not support prepared statements; the server turns them off for it automatically.
+- Live updates use LISTEN/NOTIFY, which needs the session pooler. Without `DATABASE_LISTEN_URL`
+  the server logs a warning and screens fall back to polling.
+- The demo seed works on Supabase without `--reset`. `--reset` drops every table and is refused on
+  hosted databases unless `ANVAY_ALLOW_RESET=1` is also set; it restores Supabase's schema grants.
+- Moving between Docker and Supabase is a normal Postgres dump and restore
+  (`pg_dump --data-only` from one, `psql` into the other after the app has created the schema).
+- The old `main` app talked to Supabase directly from the browser and kept its data in the browser,
+  so its project holds no tables to import.
 
 ### Code execution: mock or real
 
@@ -108,18 +152,37 @@ After `npm run seed:demo -- --reset`, every account below uses the password **`a
 | Admin | `admin` | Everything, including settings and audit |
 | Organiser | `organiser` | Run rounds, manage teams, verify scores |
 | Evaluator | `evaluator` | Read-only console, manual scoring |
-| Participant | `anv001-1` | Team ANV-001, member 1 |
-| Participant | `anv001-2` … `anv015-4` | Pattern is `anv<team>-<member>` (15 teams, 2–4 members each) |
+| Team | `anv001` | Team ANV-001 (one login for the whole team) |
+| Team | `anv002` … `anv015` | Pattern is `anv<team number>` (15 teams of 2–4 members) |
+
+ANVAY is a team contest, so each team has **one** login. Members are recorded on the team for
+the roster and certificates, but they do not sign in. Signing in on a new device signs the team
+out everywhere else, so a team plays on one screen at a time.
 
 These are demo accounts created by the seed script. Never use them on a live deployment.
 For the real event, create the admin with `npm run create-admin`, and generate team passwords
 from **Admin → Teams**.
 
-## Try a full round (Round 2 — Bug Hunt)
+## Try Round 1 (Rapid Fire)
+
+1. Sign in as `organiser`. Go to **Settings** and select **Confirm settings**.
+2. Go to **Rounds → Rapid Fire**. Check the format, streak bonus and question bank, then select
+   **Save and confirm** and **Mark ready**.
+3. In a private window, sign in as `anv001`, open **Rapid Fire** and select **Wait here**. The team
+   now shows as *Ready* in the organiser's team monitor.
+4. Select **Start round** in the organiser window. The team screen starts by itself: one question at
+   a time, each with its own timer.
+5. A correct answer scores half its points, plus up to half again for speed, plus a streak bonus
+   (5% of the question's points per correct answer in a row). Wrong or missed answers score 0
+   (or the negative marks, if turned on) and reset the streak. Everything is scored on the server;
+   the browser never sees the answer key before answering.
+6. When the round ends, **Review** and **Publish** it to put the scores on the public leaderboard.
+
+## Try Round 2 (Bug Hunt)
 
 1. Sign in as `organiser`. Go to **Settings** and select **Confirm settings**.
 2. Go to **Rounds → Bug Hunt**, then select **Save and confirm**, **Mark ready**, **Start round**.
-3. In a private window, sign in as `anv001-1` and select **Enter round**.
+3. In a private window, sign in as `anv001` and select **Enter round**.
 4. Run the buggy starter code and submit it. Then fix the bug and submit again.
 5. Watch the results arrive under **Submissions** and **Leaderboard** in the organiser window.
 
@@ -130,7 +193,8 @@ Go to **Admin → Teams**:
 - **Add team** adds one team. Optionally mark it verified and paid in the same step.
 - **Import CSV** takes your registration sheet exported as CSV. Use the **Template** button for the
   column format. Each row shows whether it was created or why it failed.
-- **Generate credentials** gives every member their own username and password.
+- **Generate missing passwords** gives every selected team its login (`anv007` for ANV-007) and a
+  password.
 
 Passwords are shown **once**, as printable slips with cut lines and as a CSV download. Only hashes are
 stored. **Reset passwords** issues new ones and signs the old sessions out.
@@ -195,6 +259,11 @@ npm run test:e2e         # Playwright browser flow; needs `npm run dev` running 
 
 Install the browser for e2e once with `npx playwright install chromium`.
 
+Tests wipe their database, `anvay_test` in the Docker container by default
+(`docker compose exec postgres createdb -U anvay anvay_test` once). To run them against a throwaway
+Supabase project instead, set `TEST_DATABASE_URL` to its session pooler string (port 5432),
+`TEST_DATABASE_SSL=require` and `ANVAY_ALLOW_RESET=1`. Never point tests at the event's database.
+
 ## Project layout
 
 ```
@@ -204,6 +273,7 @@ web/src/          React app (participant pages, organiser console)
 tools/judge-runner Judge0-compatible sandboxed runner
 tests/            unit, integration, simulation and e2e tests
 docs/             progress, decisions, design system, screenshots
+legacy/main-app/  the earlier `main` branch app, kept for reference (not built)
 ```
 
 ## Security notes

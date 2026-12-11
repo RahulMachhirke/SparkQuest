@@ -8,8 +8,18 @@ import { MockJudge } from '../server/src/judge/mock';
 import { ensureStaff, seedContent, seedTeams } from '../server/src/seed/seed';
 import { drainQueue } from '../server/src/services/evaluation';
 import type { Ctx } from '../server/src/context';
+import { isLocalDatabase, resetPublicSchema } from '../server/src/lib/db';
 
+/**
+ * Every test run wipes this database. Local Docker by default; a hosted (Supabase) test project
+ * works too: use its session pooler or direct URL (port 5432, needed for LISTEN/NOTIFY), set
+ * TEST_DATABASE_SSL=require and ANVAY_ALLOW_RESET=1. Never point it at the event's database.
+ */
 export const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://anvay:anvay@localhost:54329/anvay_test';
+const TEST_DB_SSL = process.env.TEST_DATABASE_SSL ?? 'disable';
+if (!isLocalDatabase(TEST_DB) && process.env.ANVAY_ALLOW_RESET !== '1') {
+  throw new Error('TEST_DATABASE_URL is not a local database and tests wipe it. Set ANVAY_ALLOW_RESET=1 if this is a throwaway test project.');
+}
 export const PASSWORD = 'test-password-123';
 
 export interface Harness {
@@ -36,10 +46,10 @@ export async function createHarness(opts: { teams?: number } = {}): Promise<Harn
   const judge = new MockJudge();
   judge.pendingPolls = 0;
   const ctx = createContext(
-    { NODE_ENV: 'test', DATABASE_URL: TEST_DB, SESSION_SECRET: 'test-secret-0123456789abcdef0123456789', JUDGE0_MODE: 'mock', ANVAY_TEST_CLOCK: '1', DATABASE_POOL_MAX: '5' } as any,
+    { NODE_ENV: 'test', DATABASE_URL: TEST_DB, DATABASE_SSL: TEST_DB_SSL, SESSION_SECRET: 'test-secret-0123456789abcdef0123456789', JUDGE0_MODE: 'mock', ANVAY_TEST_CLOCK: '1', DATABASE_POOL_MAX: '5' } as any,
     { clock, judge, log: { info() {}, warn() {}, error() {}, debug() {} } as any },
   );
-  await ctx.sql.unsafe('drop schema public cascade; create schema public;');
+  await resetPublicSchema(ctx.sql);
   await bootstrap(ctx);
   await seedContent(ctx);
   const teams = await seedTeams(ctx, opts.teams ?? 4, { verify: true, password: PASSWORD });

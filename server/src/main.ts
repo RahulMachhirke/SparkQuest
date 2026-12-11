@@ -1,7 +1,7 @@
 import { createContext } from './runtime.js';
 import { buildApp } from './app.js';
 import { bootstrap } from './engine.js';
-import { createDb } from './lib/db.js';
+import { createListenDb, listenConfigWarning } from './lib/db.js';
 import { startWorker } from './worker.js';
 
 async function main() {
@@ -10,7 +10,9 @@ async function main() {
   const app = await buildApp(ctx, { serveStatic: true });
 
   // Cross-process change notifications (worker -> API -> SSE clients).
-  const listenDb = createDb({ ...ctx.env, DATABASE_URL: ctx.env.DATABASE_LISTEN_URL || ctx.env.DATABASE_URL }, { max: 1 });
+  const listenWarning = listenConfigWarning(ctx.env);
+  if (listenWarning) app.log.warn(listenWarning);
+  const listenDb = createListenDb(ctx.env);
   await ctx.bus.listen(listenDb).catch((e) => app.log.warn({ err: e?.message }, 'LISTEN unavailable; clients fall back to polling'));
 
   // Optional in-process worker for single-machine deployments.

@@ -1,5 +1,6 @@
 import { hostname } from 'node:os';
 import type { Ctx } from './context.js';
+import { createListenDb } from './lib/db.js';
 import { claimJob, processJob } from './services/evaluation.js';
 import { tickRounds } from './services/rounds.js';
 import { tickRelay } from './services/relay.js';
@@ -57,8 +58,10 @@ export function startWorker(ctx: Ctx, opts: { concurrency?: number; id?: string 
     }
   }, 1000);
 
-  // Wake promptly when a submission is enqueued.
-  ctx.sql.listen('anvay_jobs', () => wake?.()).catch((e) => ctx.log.warn({ err: e?.message }, 'LISTEN anvay_jobs unavailable; polling only'));
+  // Wake promptly when a submission is enqueued. A separate connection, because the main pool
+  // may be Supabase's transaction pooler, which does not keep LISTEN subscriptions.
+  const listenDb = ctx.env.DATABASE_LISTEN_URL ? createListenDb(ctx.env) : ctx.sql;
+  listenDb.listen('anvay_jobs', () => wake?.()).catch((e) => ctx.log.warn({ err: e?.message }, 'LISTEN anvay_jobs unavailable; polling only'));
 
   return {
     workerId,
@@ -67,6 +70,7 @@ export function startWorker(ctx: Ctx, opts: { concurrency?: number; id?: string 
       clearInterval(ticker);
       wake?.();
       await Promise.all(loops);
+      if (listenDb !== ctx.sql) await listenDb.end({ timeout: 2 }).catch(() => {});
     },
   };
 }

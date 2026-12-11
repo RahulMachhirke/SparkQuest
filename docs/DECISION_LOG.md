@@ -11,3 +11,7 @@
 | 7 | 2026-12-11 | Mock judge exists for development and is loudly labelled; production refuses it. | Lets the whole flow be tested without Judge0, without ever being mistaken for real verdicts. |
 | 8 | 2026-12-11 | Design direction C ("workbench") chosen over A (dark) and B (editorial red). | See DESIGN_SYSTEM.md. |
 | 9 | 2026-12-11 | Wrong-submission penalty defaults to 0 and "best submission counts". | The proposal does not specify either. Organisers can change both before confirming the round. |
+| 10 | 2026-12-12 | `main` and `arya` merged on branch `merged` with `arya` as the base. `main`'s files kept under `legacy/main-app/`. | `arya` has a server that scores and enforces rules; `main` ran in the browser (localStorage + Supabase broadcast), where answers and scores can be changed by any participant. |
+| 11 | 2026-12-12 | One auth system: the server's own accounts and session cookie. Supabase Auth is not used. | Works the same on Docker Postgres and Supabase, keeps roles and secrets on the server, and is already covered by tests. |
+| 12 | 2026-12-12 | One login per team (`anv007`); a new sign-in signs the team out elsewhere. | ANVAY is a team contest. Per-member logins added nothing but shared-password confusion and split sessions. |
+| 13 | 2026-12-12 | Round 1 keeps `main`'s rapid-fire rules (half points for correct, up to half again for speed, streak bonus), scored on the server, on a 10-point scale per question. | Same feel as `main`; scores stay in proportion with Round 2 instead of 1000-point questions dwarfing it. |

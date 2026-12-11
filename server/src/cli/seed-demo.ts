@@ -1,5 +1,6 @@
 import { createContext } from '../runtime.js';
 import { bootstrap } from '../engine.js';
+import { isLocalDatabase, resetPublicSchema } from '../lib/db.js';
 import { ensureStaff, seedContent, seedTeams } from '../seed/seed.js';
 
 /**
@@ -16,12 +17,11 @@ if (ctx.env.NODE_ENV === 'production') {
 const args = process.argv.slice(2);
 if (args.includes('--reset')) {
   const url = ctx.env.DATABASE_URL;
-  const local = /@(localhost|127\.0\.0\.1|\[::1\]|db|postgres)(:|\/)/.test(url);
-  if (!local && process.env.ANVAY_ALLOW_RESET !== '1') {
+  if (!isLocalDatabase(url) && process.env.ANVAY_ALLOW_RESET !== '1') {
     console.error('Refusing --reset on a non-local database. Set ANVAY_ALLOW_RESET=1 if you really mean it.');
     process.exit(1);
   }
-  await ctx.sql.unsafe('drop schema public cascade; create schema public;');
+  await resetPublicSchema(ctx.sql);
   console.log('Database reset.');
 }
 await bootstrap(ctx);
