@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { Check, ChevronLeft, CloudOff, Copy, Expand, LoaderCircle, Minimize2, Play, RotateCcw, Send, TriangleAlert } from 'lucide-react';
 import { api, errorMessage, newKey } from '../lib/api';
 import { useResource, useTopics } from '../lib/live';

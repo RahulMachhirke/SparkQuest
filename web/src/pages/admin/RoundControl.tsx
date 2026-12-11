@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router';
 import { Clock, Pause, Play, Square } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { useResource } from '../../lib/live';

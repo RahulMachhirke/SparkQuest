@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router';
 import { api, errorMessage } from '../lib/api';
 import { useSession } from '../lib/session';
 import { resetEvents } from '../lib/live';
@@ -13,7 +13,10 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (user) return <Navigate to={params.get('next') ?? (user.role === 'participant' ? '/app' : '/admin')} replace />;
+  // Only follow `next` to a path on this site: "/x" yes, "//host", "/\host" or "https://..." no.
+  const next = params.get('next');
+  const safeNext = next && /^\/(?![/\\])/.test(next) && !/[\s\\]/.test(next) ? next : null;
+  if (user) return <Navigate to={safeNext ?? (user.role === 'participant' ? '/app' : '/admin')} replace />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

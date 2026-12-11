@@ -1,4 +1,4 @@
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { NavLink, Navigate, Route, Routes } from 'react-router';
 import { Activity, Flag, Gauge, ListChecks, Settings, Trophy, Users } from 'lucide-react';
 import { TopBar } from '../../components/TopBar';
 import { useSession } from '../../lib/session';

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import confetti from 'canvas-confetti';
 import { ArrowRight, BarChart3, Check, CheckSquare, Clock, Flame, Square, Timer, Trophy, Volume2, VolumeX, X, Zap } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';

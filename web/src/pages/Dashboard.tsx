@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { ArrowRight, Lock } from 'lucide-react';
 import { useResource } from '../lib/live';
 import { useSession } from '../lib/session';

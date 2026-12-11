@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useResource } from '../../lib/live';
 import { Banner, Countdown, ErrorState, Loading, RoundStatus } from '../../components/ui';
 import { ago, clock } from '../../lib/format';

@@ -1,4 +1,4 @@
-import { useParams } from 'react-router-dom';
+import { useParams } from 'react-router';
 import { useResource } from '../lib/live';
 import { useSession } from '../lib/session';
 import { TopBar } from '../components/TopBar';

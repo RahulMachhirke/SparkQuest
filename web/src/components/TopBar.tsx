@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router';
 import { LogOut, Moon, Sun, WifiOff } from 'lucide-react';
 import { useSession } from '../lib/session';
 import { useConnection } from '../lib/live';
