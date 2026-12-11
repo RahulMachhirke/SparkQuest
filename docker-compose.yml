@@ -1,0 +1,15 @@
+# Local development database only. Production uses Supabase (see docs/DEPLOYMENT.md).
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: anvay-pg
+    environment:
+      POSTGRES_USER: anvay
+      POSTGRES_PASSWORD: anvay
+      POSTGRES_DB: anvay
+    ports:
+      - "54329:5432"
+    volumes:
+      - anvay-pg:/var/lib/postgresql/data
+volumes:
+  anvay-pg:

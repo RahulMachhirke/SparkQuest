@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>ANVAY — direction exploration</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: 'IBM Plex Sans', system-ui, sans-serif; }
+  code, pre, .mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+  .shot { width: 1366px; height: 768px; overflow: hidden; display: grid; grid-template-rows: auto 1fr; }
+  .top { display: flex; align-items: center; gap: 16px; padding: 0 16px; height: 48px; }
+  .mark { font-weight: 700; letter-spacing: .02em; }
+  .split { display: grid; grid-template-columns: 520px 1fr; min-height: 0; }
+  .prob { overflow: hidden; padding: 20px 24px; }
+  .prob h1 { font-size: 22px; margin: 4px 0 12px; }
+  .prob p { font-size: 14px; line-height: 1.6; margin-bottom: 12px; }
+  .prob h3 { font-size: 12px; margin: 16px 0 6px; }
+  .sample { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .sample pre { font-size: 13px; padding: 10px; }
+  .ed { display: grid; grid-template-rows: auto 1fr auto; min-height: 0; }
+  .edbar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; }
+  .code { font-size: 13.5px; line-height: 1.6; padding: 12px 0; overflow: hidden; }
+  .code div { padding-left: 12px; white-space: pre; }
+  .code span.ln { display: inline-block; width: 36px; text-align: right; margin-right: 16px; }
+  .res { padding: 10px 14px; font-size: 13px; height: 150px; }
+  .btn { font: inherit; font-size: 13px; padding: 6px 12px; cursor: pointer; }
+  .timer { margin-left: auto; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .tabs { display: flex; gap: 2px; }
+  .tabs span { font-size: 13px; padding: 6px 10px; }
+
+  /* A — Competitive programming arena: dark, dense, bold timer */
+  .A { background: #0e1013; color: #d7dbe0; }
+  .A .top { background: #15181d; border-bottom: 1px solid #23272e; }
+  .A .mark { color: #ff6b2c; }
+  .A .prob { border-right: 1px solid #23272e; }
+  .A .prob h3 { color: #8b93a0; text-transform: uppercase; letter-spacing: .06em; }
+  .A pre { background: #15181d; border: 1px solid #23272e; }
+  .A .edbar { background: #15181d; border-bottom: 1px solid #23272e; }
+  .A .ln { color: #4b525c; }
+  .A .res { background: #15181d; border-top: 1px solid #23272e; }
+  .A .btn { background: #23272e; color: #d7dbe0; border: 1px solid #2f343c; }
+  .A .btn.p { background: #ff6b2c; color: #111; border-color: #ff6b2c; font-weight: 600; }
+  .A .timer { color: #ffb08a; font-weight: 600; }
+  .A .tabs span.on { background: #23272e; }
+
+  /* B — Swiss editorial: white, strong grid, oversized type, red rule */
+  .B { background: #fff; color: #111; }
+  .B .top { border-bottom: 3px solid #111; height: 56px; }
+  .B .mark { font-size: 22px; letter-spacing: -.02em; }
+  .B .prob { border-right: 1px solid #111; }
+  .B .prob h1 { font-size: 40px; letter-spacing: -.03em; line-height: 1; font-weight: 600; }
+  .B .prob h3 { border-top: 1px solid #111; padding-top: 6px; }
+  .B pre { background: #f2f2f2; }
+  .B .edbar { border-bottom: 1px solid #111; }
+  .B .ln { color: #999; }
+  .B .res { border-top: 1px solid #111; }
+  .B .btn { background: #fff; border: 1px solid #111; }
+  .B .btn.p { background: #e11d1d; color: #fff; border-color: #e11d1d; }
+  .B .timer { font-size: 28px; font-weight: 600; }
+  .B .tabs span.on { border-bottom: 3px solid #e11d1d; }
+
+  /* C — Modern developer tool: warm neutral surfaces, hairlines, orange signal */
+  .C { background: #f6f5f2; color: #1b1b1f; }
+  .C .top { background: #fbfaf8; border-bottom: 1px solid #e3e1db; }
+  .C .mark { color: #1b1b1f; }
+  .C .mark b { color: #d9480f; }
+  .C .prob { background: #fbfaf8; border-right: 1px solid #e3e1db; }
+  .C .prob h3 { color: #6b6a66; font-weight: 600; }
+  .C pre { background: #f1efea; border: 1px solid #e3e1db; border-radius: 4px; }
+  .C .edbar { background: #fbfaf8; border-bottom: 1px solid #e3e1db; }
+  .C .code { background: #fff; }
+  .C .ln { color: #b2afa8; }
+  .C .res { background: #fbfaf8; border-top: 1px solid #e3e1db; }
+  .C .btn { background: #fff; border: 1px solid #d6d3cc; border-radius: 5px; color: #1b1b1f; }
+  .C .btn.p { background: #1b1b1f; color: #fff; border-color: #1b1b1f; }
+  .C .timer { font-weight: 600; }
+  .C .timer small { color: #d9480f; font-size: 12px; font-weight: 500; margin-right: 6px; }
+  .C .tabs span { border-radius: 5px; }
+  .C .tabs span.on { background: #ebe9e3; }
+  .label { position: absolute; font: 600 12px system-ui; background: #000; color: #fff; padding: 2px 6px; }
+</style>
+</head>
+<body>
+<script>
+  const v = new URLSearchParams(location.search).get('v') || 'A';
+  const code = `def count_pairs(arr, k)
+    count = 0
+    for i in range(len(arr)):
+        for j in range(i, len(arr)):
+            if arr[i] + arr[j] == k:
+                count += 1
+    return count
+
+n, k = map(int, input().split())
+arr = list(map(int, input().split()))
+print(count_pairs(arr, k))`.split('\n').map((l, i) => `<div><span class="ln">${i + 1}</span>${l.replace(/</g, '&lt;')}</div>`).join('');
+  document.write(`
+  <div class="shot ${v}">
+    <div class="top">
+      <span class="mark">${v === 'C' ? 'ANVAY <b>/</b> Bug Hunt' : 'ANVAY'}</span>
+      <div class="tabs"><span class="on">1 · Pair Count</span><span>2 · Balanced Brackets</span><span>3 · Best Streak</span></div>
+      <span class="timer mono">${v === 'C' ? '<small>LIVE</small>' : ''}38:12</span>
+      <span style="font-size:13px">ANV-007 · Null Pointers</span>
+    </div>
+    <div class="split">
+      <div class="prob">
+        <div style="font-size:12px;opacity:.7">Problem 1 · 100 points · 2 s · 256 MB</div>
+        <h1>Pair Count</h1>
+        <p>You are given an array of n integers and a target k. Count the number of index pairs (i, j) with i &lt; j such that a[i] + a[j] = k.</p>
+        <p>The program below is supposed to do this, but it contains bugs. Fix it without rewriting the approach.</p>
+        <h3>Input</h3><p>The first line contains n and k. The second line contains n integers.</p>
+        <h3>Output</h3><p>Print a single integer: the number of valid pairs.</p>
+        <h3>Sample 1</h3>
+        <div class="sample"><pre>5 6
+1 5 3 3 2</pre><pre>2</pre></div>
+      </div>
+      <div class="ed">
+        <div class="edbar"><span style="font-size:13px">Python 3</span><span style="font-size:12px;opacity:.6">Saved 4 s ago</span><span style="margin-left:auto"></span><button class="btn">Reset</button><button class="btn">Run samples</button><button class="btn p">Submit</button></div>
+        <div class="code mono">${code}</div>
+        <div class="res"><b>Run · Sample 1</b> — Wrong answer. Expected <code>2</code>, got <code>3</code>.<br/><span style="opacity:.7">Sample 2 — Accepted · 21 ms</span></div>
+      </div>
+    </div>
+  </div>`);
+</script>
+</body>
+</html>
