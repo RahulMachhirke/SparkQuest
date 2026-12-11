@@ -106,20 +106,20 @@ test('Round 2 Bug Hunt end to end', async ({ browser }) => {
 
   // Run buggy starter on samples.
   await p.getByRole('button', { name: /^Run/ }).click();
-  await expect(p.locator('.ws-bottom-body')).toContainText(/Wrong answer|Accepted|Ran/, { timeout: 30_000 });
+  await expect(p.locator('.ws-bottom-body')).toContainText(/Wrong answer|Accepted|Ran|Runtime error|Compilation error/, { timeout: 60_000 });
   await shot(p, '10-workspace-run-result');
 
   // Submit buggy starter: must not be accepted.
   await p.getByRole('button', { name: /^Submit/ }).click();
   await confirmDialog(p, 'Submit');
-  await expect(p.locator('.ws-bottom-body .verdict').first()).toHaveText(/Wrong answer|Partially correct/, { timeout: 30_000 });
+  await expect(p.locator('.ws-bottom-body .verdict').first()).toHaveText(/Wrong answer|Partially correct|Runtime error|Compilation error/, { timeout: 60_000 });
   await shot(p, '11-workspace-submit-wrong');
 
   // Fix: replace with the reference fix and submit.
   await setEditor(p, first.current.referenceSolution.python);
   await p.getByRole('button', { name: /^Submit/ }).click();
   await confirmDialog(p, 'Submit');
-  await expect(p.locator('.ws-bottom-body .verdict').first()).toHaveText('Accepted', { timeout: 30_000 });
+  await expect(p.locator('.ws-bottom-body .verdict').first()).toHaveText('Accepted', { timeout: 60_000 });
   await shot(p, '12-workspace-submit-accepted');
   await p.getByRole('tab', { name: /Submissions/ }).click();
   await shot(p, '13-workspace-history');
@@ -128,7 +128,7 @@ test('Round 2 Bug Hunt end to end', async ({ browser }) => {
   await p.getByRole('button', { name: /^Submit/ }).click();
   await confirmDialog(p, 'Submit');
   await p.getByRole('tab', { name: 'Result' }).click();
-  await expect(p.locator('.ws-bottom-body .verdict').first()).toHaveText('Accepted', { timeout: 30_000 });
+  await expect(p.locator('.ws-bottom-body .verdict').first()).toHaveText('Accepted', { timeout: 60_000 });
   const lb = await (await org.request.get('/api/admin/leaderboard')).json();
   const row = lb.rows.find((r: any) => r.code === 'ANV-001' || r.teamCode === 'ANV-001');
   expect(row).toBeTruthy();

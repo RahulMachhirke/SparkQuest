@@ -1,10 +1,12 @@
-import { useState } from 'react';
-import { KeyRound } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Download, FileUp, KeyRound, Plus, Printer, Trash2 } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { useResource } from '../../lib/live';
 import { useSession } from '../../lib/session';
-import { Dialog, ErrorState, Loading, useConfirm, useToast } from '../../components/ui';
+import { Banner, Dialog, ErrorState, Loading, useConfirm, useToast } from '../../components/ui';
 import { ago, statusClass } from '../../lib/format';
+
+type Creds = { teamCode: string; teamName: string; members: { name: string; username: string; password: string }[] }[];
 
 export default function Teams() {
   const toast = useToast();
@@ -13,11 +15,19 @@ export default function Teams() {
   const staff = user?.role !== 'evaluator';
   const { data, error, loading, reload } = useResource<any[]>('/api/admin/teams', { topics: (t) => t === 'staff', pollMs: 20000 });
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const [creds, setCreds] = useState<any[] | null>(null);
+  const [creds, setCreds] = useState<Creds | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [filter, setFilter] = useState('');
+
+  const teams = data ?? [];
+  const shown = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    return q ? teams.filter((t) => `${t.code} ${t.name} ${t.college} ${t.members.map((m: any) => m.name).join(' ')}`.toLowerCase().includes(q)) : teams;
+  }, [teams, filter]);
 
   if (loading && !data) return <Loading />;
   if (error && !data) return <ErrorState error={error} onRetry={reload} />;
-  const teams = data!;
 
   const setStatus = async (t: any, status: string) => {
     if (status === 'rejected' || status === 'withdrawn') {
@@ -32,17 +42,27 @@ export default function Teams() {
       toast(errorMessage(e), 'err');
     }
   };
-  const issue = async (resetExisting: boolean) => {
-    const ids = [...sel];
-    const c = await confirm({
-      title: `Issue credentials for ${ids.length} team${ids.length === 1 ? '' : 's'}?`,
-      body: resetExisting ? 'Existing passwords are replaced and all their sessions end. Passwords are shown once; print or copy them now.' : 'Only members without a password get one. Passwords are shown once; print or copy them now.',
-      confirm: 'Issue',
-      danger: resetExisting,
-    });
-    if (!c.ok) return;
+  const setPaid = async (t: any, feePaid: boolean) => {
     try {
-      setCreds(await api.post('/api/admin/teams/credentials', { teamIds: ids, resetExisting }));
+      await api.patch(`/api/admin/teams/${t.id}`, { feePaid });
+      void reload();
+    } catch (e) {
+      toast(errorMessage(e), 'err');
+    }
+  };
+  const issue = async (ids: string[], resetExisting: boolean) => {
+    if (resetExisting) {
+      const c = await confirm({
+        title: `Reset passwords for ${ids.length} team${ids.length === 1 ? '' : 's'}?`,
+        body: 'Every member gets a new password and their current sessions end. Old slips stop working.',
+        confirm: 'Reset and generate',
+        danger: true,
+      });
+      if (!c.ok) return;
+    }
+    try {
+      const out: Creds = await api.post('/api/admin/teams/credentials', { teamIds: ids, resetExisting });
+      setCreds(out);
       void reload();
     } catch (e) {
       toast(errorMessage(e), 'err');
@@ -51,6 +71,7 @@ export default function Teams() {
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const counts: Record<string, number> = {};
   for (const t of teams) counts[t.status] = (counts[t.status] ?? 0) + 1;
+  const missing = teams.filter((t) => t.status === 'verified' && t.members.some((m: any) => !m.hasCredentials));
 
   return (
     <div className="stack" style={{ gap: 20 }}>
@@ -61,63 +82,334 @@ export default function Teams() {
         </div>
         <span className="spacer" />
         {staff && (
-          <div className="row">
-            <button className="btn" disabled={!sel.size} onClick={() => issue(false)}><KeyRound /> Issue missing passwords</button>
-            <button className="btn danger" disabled={!sel.size} onClick={() => issue(true)}>Reset passwords</button>
+          <div className="row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <button className="btn" onClick={() => setImporting(true)}><FileUp /> Import CSV</button>
+            <button className="btn primary" onClick={() => setAdding(true)}><Plus /> Add team</button>
           </div>
         )}
       </div>
+
+      {staff && missing.length > 0 && (
+        <Banner kind="warn">
+          <span className="grow">{missing.length} verified team{missing.length === 1 ? ' has' : 's have'} members without a password.</span>
+          <button className="btn sm accent" onClick={() => issue(missing.map((t) => t.id), false)}><KeyRound /> Generate their credentials</button>
+        </Banner>
+      )}
+
       <section className="panel">
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                {staff && <th style={{ width: 32 }}><input type="checkbox" aria-label="Select all" checked={sel.size === teams.length && teams.length > 0} onChange={(e) => setSel(e.target.checked ? new Set(teams.map((t) => t.id)) : new Set())} /></th>}
-                <th>Code</th><th>Team</th><th>College</th><th>Members</th><th>Fee</th><th>Status</th><th>Online</th>{staff && <th />}
-              </tr>
-            </thead>
-            <tbody>
-              {teams.map((t) => (
-                <tr key={t.id}>
-                  {staff && <td><input type="checkbox" aria-label={`Select ${t.name}`} checked={sel.has(t.id)} onChange={() => toggle(t.id)} /></td>}
-                  <td className="mono">{t.code}</td>
-                  <td><strong>{t.name}</strong></td>
-                  <td className="small">{t.college}{t.isHostCollege && <span className="xs muted"> · host</span>}</td>
-                  <td className="small">{t.members.map((m: any) => <div key={m.id}>{m.name} <span className="mono xs muted">{m.username}{m.hasCredentials ? '' : ' · no password'}</span></div>)}</td>
-                  <td className="small mono">₹{t.feeAmount} {t.feePaid ? <span className="status ok">paid</span> : <span className="status warn">due</span>}</td>
-                  <td><span className={`status ${statusClass(t.status)}`}>{t.status}</span></td>
-                  <td className="small">{t.activeSessions ? <span className="status ok">{t.activeSessions} session{t.activeSessions === 1 ? '' : 's'}</span> : <span className="muted xs">{t.lastSeenAt ? ago(t.lastSeenAt) : 'never'}</span>}</td>
-                  {staff && (
-                    <td className="right">
-                      <select className="select sm" style={{ width: 120 }} value={t.status} onChange={(e) => setStatus(t, e.target.value)} aria-label={`Status of ${t.name}`}>
-                        <option value="registered">Registered</option>
-                        <option value="verified">Verified</option>
-                        <option value="rejected">Rejected</option>
-                        <option value="withdrawn">Withdrawn</option>
-                      </select>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="panel-head">
+          <input className="input sm" style={{ maxWidth: 280 }} placeholder="Search teams, colleges, members" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Search teams" />
+          <span className="spacer" />
+          {staff && (
+            <>
+              <span className="xs muted">{sel.size} selected</span>
+              <button className="btn sm" disabled={!sel.size} onClick={() => issue([...sel], false)}><KeyRound /> Generate missing passwords</button>
+              <button className="btn sm danger" disabled={!sel.size} onClick={() => issue([...sel], true)}>Reset passwords</button>
+            </>
+          )}
         </div>
-      </section>
-      {creds && (
-        <Dialog title="Credentials — shown once" wide onClose={() => setCreds(null)} footer={<><button className="btn" onClick={() => window.print()}>Print</button><button className="btn primary" onClick={() => setCreds(null)}>I have saved these</button></>}>
-          <div className="stack">
-            <p className="small muted">These passwords are not stored in readable form. Close this only after printing or copying them.</p>
+        {teams.length === 0 ? (
+          <p className="empty">No teams yet. Add one, or import your registration spreadsheet.</p>
+        ) : (
+          <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Team</th><th>Member</th><th>Username</th><th>Password</th></tr></thead>
+              <thead>
+                <tr>
+                  {staff && <th style={{ width: 36 }}><input type="checkbox" aria-label="Select all" checked={sel.size === shown.length && shown.length > 0} onChange={(e) => setSel(e.target.checked ? new Set(shown.map((t) => t.id)) : new Set())} /></th>}
+                  <th>Code</th><th>Team</th><th>Members</th><th>Fee</th><th>Status</th><th>Online</th>
+                </tr>
+              </thead>
               <tbody>
-                {creds.flatMap((t) => t.members.length ? t.members.map((m: any, i: number) => (
-                  <tr key={t.teamCode + m.username}><td className="mono">{i === 0 ? `${t.teamCode} ${t.teamName}` : ''}</td><td>{m.name}</td><td className="mono">{m.username}</td><td className="mono">{m.password}</td></tr>
-                )) : [<tr key={t.teamCode}><td className="mono">{t.teamCode} {t.teamName}</td><td colSpan={3} className="muted small">All members already had passwords.</td></tr>])}
+                {shown.map((t) => (
+                  <tr key={t.id}>
+                    {staff && <td><input type="checkbox" aria-label={`Select ${t.name}`} checked={sel.has(t.id)} onChange={() => toggle(t.id)} /></td>}
+                    <td className="mono">{t.code}</td>
+                    <td><strong>{t.name}</strong><div className="xs muted">{t.college}{t.isHostCollege ? ' · host' : ''}</div></td>
+                    <td className="small">{t.members.map((m: any) => <div key={m.id}>{m.name} <span className="mono xs muted">{m.username}</span>{!m.hasCredentials && <span className="xs" style={{ color: 'var(--warn)' }}> · no password</span>}</div>)}</td>
+                    <td className="small nowrap">
+                      <span className="mono">₹{t.feeAmount}</span>{' '}
+                      {staff ? (
+                        <label className="check xs" style={{ marginLeft: 6 }}><input type="checkbox" checked={t.feePaid} onChange={(e) => setPaid(t, e.target.checked)} /> paid</label>
+                      ) : t.feePaid ? <span className="status ok">paid</span> : <span className="status warn">due</span>}
+                    </td>
+                    <td>
+                      {staff ? (
+                        <select className="select sm" style={{ width: 128 }} value={t.status} onChange={(e) => setStatus(t, e.target.value)} aria-label={`Status of ${t.name}`}>
+                          <option value="registered">Registered</option>
+                          <option value="verified">Verified</option>
+                          <option value="rejected">Rejected</option>
+                          <option value="withdrawn">Withdrawn</option>
+                        </select>
+                      ) : <span className={`status ${statusClass(t.status)}`}>{t.status}</span>}
+                    </td>
+                    <td className="small">{t.activeSessions ? <span className="status ok">{t.activeSessions} online</span> : <span className="muted xs">{t.lastSeenAt ? ago(t.lastSeenAt) : 'never'}</span>}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
-        </Dialog>
-      )}
+        )}
+      </section>
+
+      {adding && <AddTeamDialog onClose={() => setAdding(false)} onCreated={(id) => { setAdding(false); void reload(); void issue([id], false); }} onSaved={() => { setAdding(false); void reload(); }} />}
+      {importing && <ImportDialog onClose={() => setImporting(false)} onDone={(ids, gen) => { setImporting(false); void reload(); if (gen && ids.length) void issue(ids, false); }} />}
+      {creds && <CredentialSlips creds={creds} onClose={() => setCreds(null)} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Add one team
+// ---------------------------------------------------------------------------
+function AddTeamDialog({ onClose, onCreated, onSaved }: { onClose: () => void; onCreated: (id: string) => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [f, setF] = useState({ teamName: '', college: '', isHostCollege: false, contactEmail: '', contactPhone: '', verify: true, feePaid: false });
+  const [members, setMembers] = useState(['', '']);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const save = async (withCreds: boolean) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const t = await api.post('/api/admin/teams', { ...f, members: members.filter((m) => m.trim()).map((name) => ({ name })) });
+      toast(`${t.code} ${t.name} added`, 'ok');
+      if (withCreds) onCreated(t.id);
+      else onSaved();
+    } catch (e: any) {
+      setErr(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const set = (k: string, v: unknown) => setF((x) => ({ ...x, [k]: v }));
+  return (
+    <Dialog
+      title="Add team"
+      wide
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn" disabled={busy} onClick={() => save(false)}>Add</button>
+          <button className="btn primary" disabled={busy} onClick={() => save(true)}><KeyRound /> Add and generate credentials</button>
+        </>
+      }
+    >
+      <div className="stack" style={{ gap: 16 }}>
+        <div className="config-grid">
+          <div className="field"><label htmlFor="tn">Team name</label><input id="tn" className="input" value={f.teamName} onChange={(e) => set('teamName', e.target.value)} /></div>
+          <div className="field"><label htmlFor="tc">College</label><input id="tc" className="input" value={f.college} onChange={(e) => set('college', e.target.value)} /></div>
+          <div className="field"><label htmlFor="te">Contact email</label><input id="te" className="input" type="email" value={f.contactEmail} onChange={(e) => set('contactEmail', e.target.value)} /></div>
+          <div className="field"><label htmlFor="tp">Contact phone</label><input id="tp" className="input" value={f.contactPhone} onChange={(e) => set('contactPhone', e.target.value)} /></div>
+        </div>
+        <div className="field">
+          <span className="label">Members (first is the team leader)</span>
+          {members.map((m, i) => (
+            <div className="row" key={i}>
+              <span className="mono xs muted" style={{ width: 18 }}>{i + 1}</span>
+              <input className="input" value={m} placeholder="Full name" aria-label={`Member ${i + 1}`} onChange={(e) => setMembers((ms) => ms.map((x, j) => (j === i ? e.target.value : x)))} />
+              {members.length > 1 && <button className="btn ghost icon" aria-label={`Remove member ${i + 1}`} onClick={() => setMembers((ms) => ms.filter((_, j) => j !== i))}><Trash2 /></button>}
+            </div>
+          ))}
+          {members.length < 4 && <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setMembers((ms) => [...ms, ''])}><Plus /> Add member</button>}
+        </div>
+        <div className="row" style={{ gap: 20, flexWrap: 'wrap' }}>
+          <label className="check"><input type="checkbox" checked={f.isHostCollege} onChange={(e) => set('isHostCollege', e.target.checked)} /> Host college (PCCOER)</label>
+          <label className="check"><input type="checkbox" checked={f.feePaid} onChange={(e) => set('feePaid', e.target.checked)} /> Fee paid</label>
+          <label className="check"><input type="checkbox" checked={f.verify} onChange={(e) => set('verify', e.target.checked)} /> Mark verified</label>
+        </div>
+        {err && <Banner kind="err">{err}</Banner>}
+      </div>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// CSV import
+// ---------------------------------------------------------------------------
+const TEMPLATE = 'team_name,college,host_college,contact_email,contact_phone,member1,member2,member3,member4,fee_paid\nNull Pointers,"PCCOER, Ravet",yes,leader@example.com,9876543210,Aarav Sharma,Sneha Verma,Rohan Kulkarni,,yes\n';
+
+/** Small RFC-4180 style parser: quoted fields, escaped quotes, CRLF. */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); cell = '';
+      if (row.some((x) => x.trim())) rows.push(row);
+      row = [];
+    } else cell += c;
+  }
+  row.push(cell);
+  if (row.some((x) => x.trim())) rows.push(row);
+  return rows;
+}
+
+const yes = (v: string | undefined) => /^(y|yes|true|1|paid)$/i.test((v ?? '').trim());
+
+function toTeams(rows: string[][]) {
+  const [head, ...body] = rows;
+  if (!head) return [];
+  const idx = (names: string[]) => head.findIndex((h) => names.includes(h.trim().toLowerCase().replace(/[\s-]+/g, '_')));
+  const col = {
+    name: idx(['team_name', 'team', 'name']),
+    college: idx(['college', 'institute']),
+    host: idx(['host_college', 'host', 'is_host_college']),
+    email: idx(['contact_email', 'email', 'leader_email']),
+    phone: idx(['contact_phone', 'phone', 'leader_phone', 'mobile']),
+    paid: idx(['fee_paid', 'paid']),
+    members: head.map((h, i) => (/^member_?\d|^member$|^participant_?\d/i.test(h.trim().replace(/\s+/g, '_')) ? i : -1)).filter((i) => i >= 0),
+  };
+  return body.map((r) => ({
+    teamName: (r[col.name] ?? '').trim(),
+    college: (r[col.college] ?? '').trim(),
+    isHostCollege: yes(r[col.host]),
+    contactEmail: (r[col.email] ?? '').trim(),
+    contactPhone: (r[col.phone] ?? '').trim(),
+    feePaid: yes(r[col.paid]),
+    members: col.members.map((i) => (r[i] ?? '').trim()).filter(Boolean).map((name) => ({ name })),
+  }));
+}
+
+function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (ids: string[], generate: boolean) => void }) {
+  const [text, setText] = useState('');
+  const [verify, setVerify] = useState(true);
+  const [generate, setGenerate] = useState(true);
+  const [results, setResults] = useState<Record<number, { ok: boolean; msg: string; id?: string }>>({});
+  const [busy, setBusy] = useState(false);
+  const teams = useMemo(() => toTeams(parseCsv(text)), [text]);
+  const finished = Object.keys(results).length === teams.length && teams.length > 0;
+
+  const load = async (file: File | undefined) => {
+    if (file) setText(await file.text());
+    setResults({});
+  };
+  const run = async () => {
+    setBusy(true);
+    const out: typeof results = {};
+    for (let i = 0; i < teams.length; i++) {
+      try {
+        const t = await api.post('/api/admin/teams', { ...teams[i], verify });
+        out[i] = { ok: true, msg: `${t.code} created`, id: t.id };
+      } catch (e: any) {
+        out[i] = { ok: false, msg: errorMessage(e) };
+      }
+      setResults({ ...out });
+    }
+    setBusy(false);
+  };
+  const ids = Object.values(results).filter((r) => r.ok && r.id).map((r) => r.id!);
+  return (
+    <Dialog
+      title="Import teams from CSV"
+      wide
+      onClose={onClose}
+      footer={
+        finished ? (
+          <button className="btn primary" onClick={() => onDone(ids, generate)}>{generate && ids.length ? <><KeyRound /> Show credentials for {ids.length} team{ids.length === 1 ? '' : 's'}</> : 'Done'}</button>
+        ) : (
+          <>
+            <button className="btn" onClick={onClose}>Cancel</button>
+            <button className="btn primary" disabled={busy || teams.length === 0} onClick={run}>{busy ? 'Importing…' : `Import ${teams.length} team${teams.length === 1 ? '' : 's'}`}</button>
+          </>
+        )
+      }
+    >
+      <div className="stack" style={{ gap: 14 }}>
+        <p className="small muted">
+          Export your registration sheet (Google Forms, Excel) as CSV. Columns: <span className="mono xs">team_name, college, host_college, contact_email, contact_phone, member1…member4, fee_paid</span>. Header names are matched loosely.
+        </p>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <label className="btn"><FileUp /> Choose CSV file<input type="file" accept=".csv,text/csv" hidden onChange={(e) => load(e.target.files?.[0])} /></label>
+          <a className="btn ghost" href={`data:text/csv;charset=utf-8,${encodeURIComponent(TEMPLATE)}`} download="anvay-teams-template.csv"><Download /> Template</a>
+          <span className="spacer" />
+          <label className="check"><input type="checkbox" checked={verify} onChange={(e) => setVerify(e.target.checked)} /> Mark verified</label>
+          <label className="check"><input type="checkbox" checked={generate} onChange={(e) => setGenerate(e.target.checked)} /> Generate credentials after import</label>
+        </div>
+        <textarea className="textarea mono" style={{ minHeight: 110 }} placeholder="…or paste CSV here" value={text} onChange={(e) => { setText(e.target.value); setResults({}); }} aria-label="CSV text" />
+        {teams.length > 0 && (
+          <div className="panel" style={{ maxHeight: 280, overflow: 'auto' }}>
+            <table className="table">
+              <thead><tr><th>#</th><th>Team</th><th>College</th><th>Members</th><th>Result</th></tr></thead>
+              <tbody>
+                {teams.map((t, i) => (
+                  <tr key={i}>
+                    <td className="mono xs">{i + 1}</td>
+                    <td><strong>{t.teamName || '—'}</strong>{t.isHostCollege && <span className="xs muted"> · host</span>}</td>
+                    <td className="small">{t.college || '—'}</td>
+                    <td className="small">{t.members.map((m) => m.name).join(', ') || '—'}</td>
+                    <td className="small">{results[i] ? <span className={`status ${results[i]!.ok ? 'ok' : 'err'}`} title={results[i]!.msg}>{results[i]!.ok ? results[i]!.msg : results[i]!.msg.slice(0, 60)}</span> : <span className="muted xs">ready</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Credential slips: shown once, printable, downloadable.
+// ---------------------------------------------------------------------------
+function CredentialSlips({ creds, onClose }: { creds: Creds; onClose: () => void }) {
+  const confirm = useConfirm();
+  const loginUrl = `${location.origin}/login`;
+  const withPw = creds.filter((t) => t.members.length > 0);
+  const csv = useMemo(() => {
+    const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const lines = ['team_code,team_name,member,username,password'];
+    for (const t of withPw) for (const m of t.members) lines.push([t.teamCode, t.teamName, m.name, m.username, m.password].map(esc).join(','));
+    return lines.join('\n') + '\n';
+  }, [withPw]);
+  const close = async () => {
+    const c = await confirm({ title: 'Close credentials?', body: 'Passwords are stored only as hashes and cannot be shown again. Make sure you printed or downloaded them. You can always reset a team’s passwords later.', confirm: 'Close' });
+    if (c.ok) onClose();
+  };
+  return (
+    <div className="slips-overlay" role="dialog" aria-label="Team credentials">
+      <div className="slips-bar no-print">
+        <div>
+          <h2>Credentials for {withPw.length} team{withPw.length === 1 ? '' : 's'}</h2>
+          <p className="xs muted">Shown once. Print the slips and cut along the dashed lines, or download the CSV.</p>
+        </div>
+        <span className="spacer" />
+        <a className="btn" href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`} download={`anvay-credentials-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.csv`}><Download /> CSV</a>
+        <button className="btn primary" onClick={() => window.print()}><Printer /> Print slips</button>
+        <button className="btn" onClick={close}>Done</button>
+      </div>
+      {creds.length > withPw.length && <p className="small muted no-print" style={{ padding: '0 24px' }}>{creds.length - withPw.length} team(s) already had passwords for every member. Use “Reset passwords” to issue new ones.</p>}
+      <div className="slips">
+        {withPw.map((t) => (
+          <article className="slip" key={t.teamCode}>
+            <header>
+              <span className="slip-brand">ANVAY <span lang="sa">अन्वय</span></span>
+              <span className="mono slip-code">{t.teamCode}</span>
+            </header>
+            <h3>{t.teamName}</h3>
+            <table>
+              <thead><tr><th>Member</th><th>Username</th><th>Password</th></tr></thead>
+              <tbody>
+                {t.members.map((m) => (
+                  <tr key={m.username}><td>{m.name}</td><td className="mono">{m.username}</td><td className="mono"><strong>{m.password}</strong></td></tr>
+                ))}
+              </tbody>
+            </table>
+            <footer>Sign in at <span className="mono">{loginUrl}</span> · Each member uses their own login. Keep this slip private.</footer>
+          </article>
+        ))}
+      </div>
     </div>
   );
 }

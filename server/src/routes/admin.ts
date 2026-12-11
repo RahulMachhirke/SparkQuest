@@ -114,8 +114,14 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
 
   api.post('/admin/teams', async (req) => {
     requireRole(req, ...STAFF);
+    const extra = parse(z.object({ verify: z.boolean().default(false), feePaid: z.boolean().default(false) }), { verify: (req.body as any)?.verify, feePaid: (req.body as any)?.feePaid });
     const input = parse(registrationSchema, { ...(req.body as object), acceptRules: true });
-    return registerTeam(ctx, input, actorOf(req), { bypassClosed: true });
+    const team = await registerTeam(ctx, input, actorOf(req), { bypassClosed: true });
+    // Teams added by organisers (help desk, spreadsheet import) can be verified in the same step.
+    if (extra.verify || extra.feePaid) {
+      await updateTeam(ctx, actorOf(req), team.id, { ...(extra.verify ? { status: 'verified' as const } : {}), ...(extra.feePaid ? { feePaid: true } : {}) });
+    }
+    return team;
   });
 
   api.patch<{ Params: { id: string } }>('/admin/teams/:id', async (req) => {

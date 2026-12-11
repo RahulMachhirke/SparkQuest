@@ -289,7 +289,7 @@ pre.block.err-block { background: var(--err-bg); border-color: color-mix(in srgb
 .seg .tick { width: 14px; height: 14px; color: var(--ok); }
 
 /* ---------------------------------------------------------------- Dialog, drawer, toast */
-.scrim { position: fixed; inset: 0; background: rgb(10 10 14 / 45%); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 50; padding: var(--s4); animation: fade .15s ease-out; }
+.scrim { position: fixed; inset: 0; background: rgb(10 10 14 / 45%); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 80; padding: var(--s4); animation: fade .15s ease-out; }
 .dialog { width: min(480px, 100%); background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-3); box-shadow: var(--shadow-pop); animation: rise .18s ease-out; overflow: hidden; }
 .dialog.wide { width: min(800px, 100%); }
 .dialog header { padding: var(--s5) var(--s6) 0; }
@@ -305,7 +305,7 @@ pre.block.err-block { background: var(--err-bg); border-color: color-mix(in srgb
 .drawer-head h2 { font-size: var(--fs-lg); }
 .drawer-body { flex: 1; overflow: auto; padding: var(--s5) var(--s6); }
 
-.toasts { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 60; }
+.toasts { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 90; }
 .toast { min-width: 280px; max-width: 440px; padding: 12px 16px; background: #17171c; color: #f3f3f6; border: 1px solid #2a2a31; border-radius: var(--r-2); box-shadow: var(--shadow-pop); font-size: var(--fs-sm); display: flex; gap: 10px; align-items: flex-start; animation: rise .2s ease-out; }
 .toast.ok svg { color: #4ade80; }
 .toast.err { border-color: #7f1d1d; }
@@ -603,4 +603,28 @@ pre.block.err-block { background: var(--err-bg); border-color: color-mix(in srgb
   .splash-logo span, .splash-deva, .splash-tag, .splash-cta { opacity: 1; transform: none; filter: none; }
   .splash-logo::after { display: none; }
   .aurora span { animation: none; }
+}
+
+/* ---------------------------------------------------------------- Credential slips */
+.slips-overlay { position: fixed; inset: 0; z-index: 70; background: var(--bg); overflow: auto; }
+.slips-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; padding: var(--s4) var(--s6); background: var(--surface); border-bottom: 1px solid var(--line); }
+.slips { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: var(--s4); padding: var(--s6); }
+.slip { background: #fff; color: #17171c; border: 1.5px dashed #b8b8c0; border-radius: 12px; padding: 16px 18px; break-inside: avoid; page-break-inside: avoid; }
+.slip header { display: flex; align-items: baseline; justify-content: space-between; }
+.slip-brand { font-weight: 800; letter-spacing: .06em; font-size: 13px; }
+.slip-brand span { font-family: var(--deva); font-weight: 500; letter-spacing: 0; color: #62626c; margin-left: 4px; }
+.slip-code { font-size: 12px; font-weight: 700; color: #c2410c; }
+.slip h3 { font-size: 17px; margin: 6px 0 10px; letter-spacing: -0.01em; }
+.slip table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.slip th { text-align: left; font-weight: 600; color: #62626c; font-size: 11px; padding: 4px 6px 4px 0; border-bottom: 1px solid #e6e6ea; }
+.slip td { padding: 5px 6px 5px 0; border-bottom: 1px solid #f0f0f2; }
+.slip td strong { font-size: 13.5px; letter-spacing: .02em; }
+.slip footer { margin-top: 10px; font-size: 10.5px; color: #62626c; }
+@media print {
+  @page { margin: 10mm; }
+  body * { visibility: hidden; }
+  .slips-overlay, .slips-overlay * { visibility: visible; }
+  .slips-overlay { position: absolute; inset: 0; background: #fff; overflow: visible; }
+  .no-print { display: none !important; }
+  .slips { grid-template-columns: 1fr 1fr; gap: 6mm; padding: 0; }
 }

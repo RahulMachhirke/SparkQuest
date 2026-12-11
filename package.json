@@ -26,7 +26,8 @@
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
     "test:e2e": "playwright test",
-    "simulate": "vitest run tests/simulation"
+    "simulate": "vitest run tests/simulation",
+    "judge:local": "node tools/judge-runner/runner.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

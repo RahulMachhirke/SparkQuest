@@ -41,7 +41,10 @@ export const api = {
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) {
     const issues = e.details?.issues;
-    if (Array.isArray(issues) && issues.length && typeof issues[0] === 'string') return `${e.message}: ${issues.join(' ')}`;
+    if (Array.isArray(issues) && issues.length) {
+      const parts = issues.map((i: any) => (typeof i === 'string' ? i : i?.path ? `${i.path}: ${i.message}` : i?.message ?? '')).filter(Boolean);
+      if (parts.length > 1 || (parts[0] && !parts[0].endsWith(e.message))) return parts.join(' · ');
+    }
     return e.message;
   }
   return e instanceof Error ? e.message : String(e);
