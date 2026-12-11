@@ -6,6 +6,7 @@ import { useResource } from '../../lib/live';
 import { Banner, Countdown, ErrorState, Loading, RoundStatus, useConfirm, useToast } from '../../components/ui';
 import { LANG_LABEL, clock, time } from '../../lib/format';
 import { QuestionBank, QuizConfig, QuizMonitor } from './QuizAdmin';
+import { PaperMarks } from './PaperMarks';
 
 const ACTION: Record<string, { label: string; confirm?: string; danger?: boolean }> = {
   schedule: { label: 'Mark scheduled' },
@@ -64,6 +65,9 @@ export default function RoundControl() {
   };
 
   const primary = ['start', 'resume', 'publish'];
+  // Pen-and-paper rounds have no timer: marks are typed in and published from the marks table.
+  const paper = r.kind === 'manual';
+  const actions: string[] = paper ? r.actions.filter((a: string) => a === 'unpublish') : r.actions.filter((a: string) => a !== 'reopen_draft' && a !== 'schedule');
   return (
     <div className="stack" style={{ gap: 20 }}>
       <div className="page-head" style={{ marginBottom: 0, alignItems: 'center' }}>
@@ -72,14 +76,14 @@ export default function RoundControl() {
           <h1>{r.title}</h1>
           <div className="row-3" style={{ marginTop: 6 }}>
             {r.status !== 'live' && r.status !== 'paused' && <RoundStatus status={r.status} />}
-            <Countdown status={r.status} endsAt={r.endsAt} remainingSec={r.remainingSec} />
+            {paper ? <span className="xs muted">Pen and paper · marks entered here</span> : <Countdown status={r.status} endsAt={r.endsAt} remainingSec={r.remainingSec} />}
             {r.startedAt && <span className="xs muted">Started {time(r.startedAt)}</span>}
           </div>
         </div>
         <div className="spacer" />
         <div className="row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           {(r.status === 'live' || r.status === 'paused') && <button className="btn" onClick={() => extend()} disabled={busy}><Clock /> +5 min</button>}
-          {r.actions.filter((a: string) => a !== 'reopen_draft' && a !== 'schedule').map((a: string) => (
+          {actions.map((a: string) => (
             <button key={a} className={`btn ${primary.includes(a) ? 'accent' : ACTION[a]?.danger ? 'danger' : ''}`} onClick={() => act(a)} disabled={busy}>
               {a === 'start' || a === 'resume' ? <Play /> : a === 'pause' ? <Pause /> : a === 'end' ? <Square /> : null} {ACTION[a]?.label ?? a}
             </button>
@@ -87,7 +91,7 @@ export default function RoundControl() {
         </div>
       </div>
 
-      {r.preflight.length > 0 && ['draft', 'scheduled', 'ready'].includes(r.status) && (
+      {!paper && r.preflight.length > 0 && ['draft', 'scheduled', 'ready'].includes(r.status) && (
         <Banner kind="warn">
           <strong>Before this round can start</strong>
           <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>{r.preflight.map((p: string) => <li key={p}>{p}</li>)}</ul>
@@ -98,6 +102,7 @@ export default function RoundControl() {
       {r.kind === 'quiz' && <QuizConfig r={r} onSaved={reload} />}
       {r.kind === 'quiz' && <QuizMonitor r={r} />}
       {r.kind === 'quiz' && <QuestionBank r={r} />}
+      {paper && <PaperMarks r={r} onChanged={reload} />}
 
       {problems.data && (
         <section className="panel">
@@ -121,7 +126,7 @@ export default function RoundControl() {
         </section>
       )}
 
-      <section className="panel">
+      {!paper && <section className="panel">
         <div className="panel-head"><h2>Entered teams</h2><span className="xs muted">{r.entries.length} teams</span></div>
         {r.entries.length === 0 ? (
           <p className="empty">Teams are entered automatically when you mark the round ready.</p>
@@ -142,7 +147,7 @@ export default function RoundControl() {
             </tbody>
           </table>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

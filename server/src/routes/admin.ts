@@ -21,6 +21,7 @@ import { forceReleaseLease, manualHandoff, relayStateFor, restoreRevision, setWo
 import { addAdjustment, buildLeaderboard, finalResults, podiumTies, publishFinalResults, recomputeRound, setFreeze, verifyScores, voidAdjustment } from '../services/scores.js';
 import { applyQualification, qualificationPreview } from '../services/qualification.js';
 import { finaliseQuiz, rapidProgress } from '../services/quiz.js';
+import { marksSheet, publishMarks, saveMarks } from '../services/marks.js';
 
 const uuid = z.uuid();
 const reason = z.string().trim().min(5, 'Give a reason (at least 5 characters)').max(500);
@@ -542,6 +543,25 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
     requireRole(req, ...ALL_STAFF);
     const body = parse(z.object({ itemKey: z.string().min(1).max(40), scores: z.record(z.string(), z.number()), comments: z.string().max(2000).optional(), finalise: z.boolean().default(false), reason: z.string().max(500).optional() }), req.body);
     return saveEvaluation(ctx, actorOf(req), req.params.key, parse(uuid, req.params.teamId), body);
+  });
+
+  // Pen-and-paper rounds: one total per team, typed in by an organiser.
+  api.get<{ Params: { key: string } }>('/admin/rounds/:key/marks', async (req) => {
+    requireRole(req, ...STAFF);
+    return marksSheet(ctx, req.params.key);
+  });
+
+  api.put<{ Params: { key: string } }>('/admin/rounds/:key/marks', async (req) => {
+    requireRole(req, ...STAFF);
+    const body = parse(z.object({ marks: z.array(z.object({ teamId: uuid, marks: z.number() })).min(1).max(1000) }), req.body);
+    return saveMarks(ctx, actorOf(req), req.params.key, body.marks);
+  });
+
+  api.post<{ Params: { key: string } }>('/admin/rounds/:key/marks/publish', async (req) => {
+    requireRole(req, ...STAFF);
+    const body = parse(z.object({ version: z.number().int() }), req.body);
+    await publishMarks(ctx, actorOf(req), req.params.key, body.version);
+    return { ok: true };
   });
 
   api.put<{ Params: { key: string } }>('/admin/rounds/:key/evaluator-assignments', async (req) => {

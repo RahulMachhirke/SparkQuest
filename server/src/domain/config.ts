@@ -128,6 +128,10 @@ export const blindConfigSchema = z.object({
 });
 
 export const manualConfigSchema = z.object({
+  /** Pen-and-paper rounds: the most marks a team can get (one total per team is entered). */
+  maxMarks: z.number().min(1).max(1000).default(20),
+  /** 'total': one mark per team (the marks table). 'rubric': per-listing rubric marks. */
+  entry: z.enum(['total', 'rubric']).default('total'),
   rubric: rubricSchema.default([
     { key: 'logic', label: 'Logical correctness', max: 8 },
     { key: 'sequence', label: 'Sequence of operations', max: 5 },

@@ -84,7 +84,9 @@ export async function computeComponents(db: Db, round: Round, teamId: string): P
       return out;
     }
     case 'manual': {
-      const items = (c.listings as { key: string }[]).length ? (c.listings as { key: string }[]).map((l) => l.key) : ['main'];
+      // Default: one total per team typed into the marks table. 'rubric' scores each listing separately.
+      const perListing = c.entry === 'rubric' && ((c.listings as { key: string }[] | undefined) ?? []).length > 0;
+      const items = perListing ? (c.listings as { key: string }[]).map((l) => l.key) : ['main'];
       return manualComponents(db, round, teamId, items, c.aggregate);
     }
   }
