@@ -64,7 +64,7 @@ export default function Dashboard() {
                       <div className="muted xs">{r.entered ? r.briefing : ['draft', 'scheduled'].includes(r.status) ? 'Not open yet. Organisers start each round on the day.' : 'Your team is not entered in this round.'}</div>
                     </div>
                     <RoundStatus status={r.status} />
-                    <span className="mono small muted dash-time">{r.status === 'live' || r.status === 'paused' ? <Countdown compact status={r.status} endsAt={r.endsAt} remainingSec={r.remainingSec} /> : clock(r.durationSec)}</span>
+                    <span className="mono small muted dash-time">{r.status === 'live' || r.status === 'paused' ? <Countdown compact status={r.status} endsAt={r.endsAt} remainingSec={r.remainingSec} /> : r.quizMode === 'live' ? 'Hosted' : clock(r.durationSec)}</span>
                     {open && AVAILABLE_KINDS.has(r.kind) ? (
                       <Link className="btn sm" to={`/app/round/${r.key}`}>{r.status === 'live' || r.status === 'paused' ? 'Open' : r.status === 'ready' ? 'Wait here' : 'Review'}</Link>
                     ) : (

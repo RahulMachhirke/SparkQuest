@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../context.js';
 
-const PUBLIC_TOPICS = new Set(['round', 'leaderboard', 'announcement']);
+const PUBLIC_TOPICS = new Set(['round', 'quiz', 'leaderboard', 'announcement']);
 let connections = 0;
 const MAX_CONNECTIONS = 2000;
 

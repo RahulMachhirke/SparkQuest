@@ -4,6 +4,7 @@ import { useSession } from '../lib/session';
 import { TopBar } from '../components/TopBar';
 import { ErrorState, Loading } from '../components/ui';
 import CodeWorkspace from './CodeWorkspace';
+import LiveQuizPage from './LiveQuizPage';
 import QuizPage from './QuizPage';
 
 export default function RoundPage() {
@@ -12,6 +13,7 @@ export default function RoundPage() {
   const { data, error, loading, reload } = useResource<any>(`/api/rounds/${key}`, { topics: (t) => t === 'round' || t === `team:${user?.teamId}` });
   if (loading && !data) return <><TopBar crumb="Round" /><Loading /></>;
   if (error && !data) return <><TopBar crumb="Round" /><ErrorState error={error} onRetry={reload} /></>;
+  if (data.quizMode === 'live') return <LiveQuizPage round={data} />;
   if (data.kind === 'quiz') return <QuizPage round={data} />;
   if (['draft', 'scheduled', 'ready'].includes(data.status)) {
     return (

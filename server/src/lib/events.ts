@@ -5,7 +5,7 @@ import type { Db, Sql } from './db.js';
  * Change notifications. Payloads only name what changed ("topic"); clients refetch through
  * the authorised API. Nothing sensitive is ever broadcast.
  *
- * Topics: round, leaderboard, announcement, team:<id>, relay:<teamId>, submission:<teamId>, staff
+ * Topics: round, quiz, leaderboard, announcement, team:<id>, relay:<teamId>, submission:<teamId>, staff
  */
 export const CHANNEL = 'anvay_events';
 

@@ -5,6 +5,7 @@ import { actorOf, parse, requireTeam, requireUser } from '../app.js';
 import { badRequest, forbidden } from '../lib/errors.js';
 import { getCompetition } from '../services/competition.js';
 import { getEntry, listRounds, requireParticipantAccess, roundPublicView, tickRounds } from '../services/rounds.js';
+import { answerLive } from '../services/live-quiz.js';
 import { answerRapid, getQuizForTeam, saveAnswer, submitQuiz } from '../services/quiz.js';
 import { participantProblems } from '../services/content.js';
 import { createSubmission, listTeamSubmissions, participantSubmission, saveDraft } from '../services/submissions.js';
@@ -69,6 +70,13 @@ export async function participantRoutes(api: FastifyInstance, ctx: Ctx) {
     const u = requireTeam(req);
     const body = parse(z.object({ selected: z.array(z.number().int().min(0).max(20)).max(20) }), req.body);
     return answerRapid(ctx, req.params.key, u.teamId, u.id, parse(uuid, req.params.qid), body.selected);
+  });
+
+  // Live quiz: lock the answer to the question everyone is on. Right or wrong comes at the reveal.
+  api.post<{ Params: { key: string; qid: string } }>('/rounds/:key/quiz/live/:qid', async (req) => {
+    const u = requireTeam(req);
+    const body = parse(z.object({ selected: z.array(z.number().int().min(0).max(20)).max(20) }), req.body);
+    return answerLive(ctx, req.params.key, u.teamId, u.id, parse(uuid, req.params.qid), body.selected);
   });
 
   api.post<{ Params: { key: string } }>('/rounds/:key/quiz/submit', async (req) => {

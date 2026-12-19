@@ -109,7 +109,7 @@ export async function publicRoutes(api: FastifyInstance, ctx: Ctx) {
   // Auth
   // ---------------------------------------------------------------------------
 
-  api.post('/auth/login', { config: { rateLimit: { max: 12, timeWindow: '1 minute', keyGenerator: (req: any) => `${req.ip}:${String(req.body?.username ?? '').toLowerCase().slice(0, 40)}` } } }, async (req, reply) => {
+  api.post('/auth/login', { config: { rateLimit: { max: 12, timeWindow: '1 minute', hook: 'preHandler' /* after the body is read: the key needs the username */, keyGenerator: (req: any) => `${req.ip}:${String(req.body?.username ?? '').toLowerCase().slice(0, 40)}` } } }, async (req, reply) => {
     const body = parse(z.object({ username: z.string().min(1).max(60), password: z.string().min(1).max(200) }), req.body);
     const { token, expires } = await login(ctx, body.username, body.password, { ip: req.ip, userAgent: req.headers['user-agent'] });
     reply.setCookie(SESSION_COOKIE, token, {

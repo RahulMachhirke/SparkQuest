@@ -77,10 +77,12 @@ export const rubricSchema = z
 export const quizConfigSchema = z.object({
   /**
    * exam: one timer for the round, free navigation, submit at the end.
-   * rapid: the Round 1 format from the original app: one question at a time with its own timer,
+   * live: the Round 1 format. Everyone gets the same question at once and the admin hosts;
+   * up to 1000 points for a fast correct answer.
+   * rapid: self-paced, from the original app: one question at a time with its own timer,
    * speed-weighted points and streak bonuses; the answer is revealed once it is locked.
    */
-  mode: z.enum(['exam', 'rapid']).default('exam'),
+  mode: z.enum(['exam', 'rapid', 'live']).default('exam'),
   /** rapid: bonus per consecutive correct answer, as a percentage of the question's points. */
   streakBonusPct: z.number().min(0).max(100).default(5),
   /** rapid: show the correct options and explanation after each locked answer. */

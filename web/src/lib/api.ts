@@ -10,8 +10,8 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     res = await fetch(url, {
       method,
       credentials: 'same-origin',
-      headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(method !== 'GET' ? { 'x-anvay-csrf': '1' } : {}) },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers: { ...(body !== undefined ? { 'content-type': body instanceof Blob ? 'application/octet-stream' : 'application/json' } : {}), ...(method !== 'GET' ? { 'x-anvay-csrf': '1' } : {}) },
+      body: body instanceof Blob ? body : body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
     throw new ApiError(0, 'network', 'Cannot reach the server. Check your connection; your work is kept locally and will retry.');

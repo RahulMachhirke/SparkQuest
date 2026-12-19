@@ -68,7 +68,7 @@ describe('Round 1 — Rapid Fire', () => {
   });
 
   it('serves one question at a time without the answer key', async () => {
-    await startRound(org, 'r1');
+    await startRound(org, 'r1', { mode: 'rapid' });
     const r = await t1.get('/api/rounds/r1/quiz');
     expect(r.status).toBe(200);
     expect(r.body.mode).toBe('rapid');

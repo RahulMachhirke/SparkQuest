@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { Clock, Pause, Play, Square } from 'lucide-react';
+import { Clock, Pause, Play, RotateCcw, Square } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { useResource } from '../../lib/live';
 import { Banner, Countdown, ErrorState, Loading, RoundStatus, useConfirm, useToast } from '../../components/ui';
 import { LANG_LABEL, clock, time } from '../../lib/format';
 import { QuestionBank, QuizConfig, QuizMonitor } from './QuizAdmin';
+import { LiveHost } from './LiveHost';
 import { PaperMarks } from './PaperMarks';
 
 const ACTION: Record<string, { label: string; confirm?: string; danger?: boolean }> = {
@@ -64,9 +65,26 @@ export default function RoundControl() {
     }
   };
 
+  const reset = async () => {
+    const c = await confirm({ title: `Reset ${r.title}?`, body: 'Deletes every team’s answers and scores for this round, including manual score changes, and makes it ready to start again. Questions, teams and settings are kept. This cannot be undone.', confirm: 'Reset round', danger: true });
+    if (!c.ok) return;
+    setBusy(true);
+    try {
+      await api.post(`/api/admin/rounds/${key}/reset`, { version: r.version });
+      toast(`${r.title} is ready to play again`, 'ok');
+    } catch (e) {
+      toast(errorMessage(e), 'err');
+    } finally {
+      setBusy(false);
+      void reload();
+    }
+  };
+
   const primary = ['start', 'resume', 'publish'];
   // Pen-and-paper rounds have no timer: marks are typed in and published from the marks table.
   const paper = r.kind === 'manual';
+  const hosted = r.kind === 'quiz' && r.config.mode === 'live';
+  const running = r.status === 'live' || r.status === 'paused';
   const actions: string[] = paper ? r.actions.filter((a: string) => a === 'unpublish') : r.actions.filter((a: string) => a !== 'reopen_draft' && a !== 'schedule');
   return (
     <div className="stack" style={{ gap: 20 }}>
@@ -76,13 +94,14 @@ export default function RoundControl() {
           <h1>{r.title}</h1>
           <div className="row-3" style={{ marginTop: 6 }}>
             {r.status !== 'live' && r.status !== 'paused' && <RoundStatus status={r.status} />}
-            {paper ? <span className="xs muted">Pen and paper · marks entered here</span> : <Countdown status={r.status} endsAt={r.endsAt} remainingSec={r.remainingSec} />}
+            {paper ? <span className="xs muted">Pen and paper · marks entered here</span> : hosted && !running ? <span className="xs muted">Hosted quiz · you move every team on together</span> : <Countdown status={r.status} endsAt={r.endsAt} remainingSec={r.remainingSec} />}
             {r.startedAt && <span className="xs muted">Started {time(r.startedAt)}</span>}
           </div>
         </div>
         <div className="spacer" />
         <div className="row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          {(r.status === 'live' || r.status === 'paused') && <button className="btn" onClick={() => extend()} disabled={busy}><Clock /> +5 min</button>}
+          {hosted && r.startedAt && r.status !== 'published' && <button className="btn danger" onClick={reset} disabled={busy}><RotateCcw /> Reset round</button>}
+          {running && !hosted && <button className="btn" onClick={() => extend()} disabled={busy}><Clock /> +5 min</button>}
           {actions.map((a: string) => (
             <button key={a} className={`btn ${primary.includes(a) ? 'accent' : ACTION[a]?.danger ? 'danger' : ''}`} onClick={() => act(a)} disabled={busy}>
               {a === 'start' || a === 'resume' ? <Play /> : a === 'pause' ? <Pause /> : a === 'end' ? <Square /> : null} {ACTION[a]?.label ?? a}
@@ -99,9 +118,11 @@ export default function RoundControl() {
       )}
 
       {r.kind === 'code' && <CodeConfig r={r} onSaved={reload} />}
-      {r.kind === 'quiz' && <QuizConfig r={r} onSaved={reload} />}
-      {r.kind === 'quiz' && <QuizMonitor r={r} />}
-      {r.kind === 'quiz' && <QuestionBank r={r} />}
+      {hosted && running && <LiveHost r={r} onEnded={reload} />}
+      {r.kind === 'quiz' && !(hosted && running) && <QuizConfig r={r} onSaved={reload} />}
+      {r.kind === 'quiz' && !(hosted && running) && <QuizMonitor r={r} />}
+      {/* Hidden while hosting: it lists the answers, and this screen may be on a projector. */}
+      {r.kind === 'quiz' && !(hosted && running) && <QuestionBank r={r} />}
       {paper && <PaperMarks r={r} onChanged={reload} />}
 
       {problems.data && (

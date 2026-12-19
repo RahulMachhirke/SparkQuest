@@ -1,0 +1,277 @@
+import type { Ctx } from '../context.js';
+import type { Db, Tx } from '../lib/db.js';
+import { audit, type Actor } from '../lib/audit.js';
+import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
+import { LIVE_POINTS, markLive, type LiveAnswer, type LiveQuestionKey } from '../domain/scoring.js';
+import { getRound, populateEntries, requireParticipantAccess, roundPublicView, transitionRound, type Round } from './rounds.js';
+
+/**
+ * Round 1 as a hosted live quiz. All teams share one question and one timer:
+ *   question → reveal → leaderboard → next question … → finished
+ * A question closes when its time runs out, when every team that joined has answered, or when
+ * the admin closes it. Everything else moves on when the admin says so.
+ */
+
+/** The question is shown this long before answers open, so every screen is ready. */
+export const LEAD_MS = 4000;
+/** Network allowance after the timer ends before an answer is refused. */
+export const LIVE_GRACE_MS = 1000;
+
+export const isLive = (round: Round) => round.kind === 'quiz' && round.config.mode === 'live';
+
+const activeQuestions = (db: Db, round: Round) => db`select * from questions where round_id = ${round.id} and active order by seq`;
+const keyOf = (q: any): LiveQuestionKey => ({ id: q.id, correct: q.correct, timeLimitSec: q.time_limit_sec });
+
+function answersByTeam(rows: readonly any[]) {
+  const out = new Map<string, Map<string, LiveAnswer>>();
+  for (const r of rows) {
+    if (!r.locked || !r.answered_at) continue;
+    const team = out.get(r.team_id) ?? out.set(r.team_id, new Map()).get(r.team_id)!;
+    team.set(r.question_id, { selected: r.selected, elapsedMs: new Date(r.answered_at).getTime() - new Date(r.served_at).getTime() });
+  }
+  return out;
+}
+
+/** One team's score over the whole question set (used when the round ends). */
+export async function markLiveAttempt(db: Db, round: Round, teamId: string) {
+  const questions = await activeQuestions(db, round);
+  const rows = await db`select * from quiz_answers where round_id = ${round.id} and team_id = ${teamId}`;
+  return markLive(questions.map(keyOf), answersByTeam(rows).get(teamId) ?? new Map());
+}
+
+// ---------------------------------------------------------------------------
+// Moving the game on
+// ---------------------------------------------------------------------------
+
+async function openQuestion(ctx: Ctx, tx: Tx, round: Round, index: number) {
+  const q = (await activeQuestions(tx, round))[index];
+  if (!q) throw badRequest('There are no more questions');
+  const opens = new Date(ctx.clock.now().getTime() + LEAD_MS);
+  const closes = new Date(opens.getTime() + q.time_limit_sec * 1000);
+  await tx`
+    insert into quiz_live (round_id, phase, question_index, question_id, opens_at, closes_at)
+    values (${round.id}, 'question', ${index}, ${q.id}, ${opens}, ${closes})
+    on conflict (round_id) do update set phase = 'question', question_index = excluded.question_index, question_id = excluded.question_id,
+      opens_at = excluded.opens_at, closes_at = excluded.closes_at, paused_left = null, step = quiz_live.step + 1, updated_at = now()`;
+  await ctx.bus.publish(tx, 'quiz');
+}
+
+/** Round hooks: starting the round opens question 1; ending it, for any reason, ends the game. */
+export const startLive = (ctx: Ctx, tx: Tx, round: Round) => openQuestion(ctx, tx, round, 0);
+export async function finishLive(ctx: Ctx, tx: Tx, round: Round) {
+  await tx`update quiz_live set phase = 'finished', step = step + 1, updated_at = now() where round_id = ${round.id}`;
+  await ctx.bus.publish(tx, 'quiz');
+}
+
+/** Close questions whose time is up. Called by the worker and whenever anyone loads the game. */
+export async function tickLive(ctx: Ctx) {
+  const deadline = new Date(ctx.clock.now().getTime() - LIVE_GRACE_MS);
+  const closed = await ctx.sql`
+    update quiz_live l set phase = 'reveal', step = step + 1, updated_at = now()
+    from rounds r where r.id = l.round_id and r.status = 'live' and l.phase = 'question' and l.closes_at <= ${deadline}
+    returning l.round_id`;
+  if (closed.length) await ctx.bus.publish(ctx.sql, 'quiz');
+}
+
+/** Close the question early once every team that has joined the game has answered it. */
+async function closeIfAllAnswered(ctx: Ctx, round: Round, questionId: string) {
+  const closed = await ctx.sql`
+    update quiz_live l set phase = 'reveal', step = step + 1, updated_at = now()
+    where l.round_id = ${round.id} and l.phase = 'question' and l.question_id = ${questionId}
+      and not exists (
+        select 1 from round_entries e where e.round_id = l.round_id and e.status = 'started'
+          and not exists (select 1 from quiz_answers a where a.round_id = l.round_id and a.team_id = e.team_id and a.question_id = l.question_id))
+    returning l.round_id`;
+  if (closed.length) await ctx.bus.publish(ctx.sql, 'quiz');
+}
+
+/** The host's one button. `step` is the step on the host's screen, so a double click moves once. */
+export async function hostNext(ctx: Ctx, key: string, step: number, actor: Actor) {
+  const end = await ctx.sql.begin(async (tx) => {
+    const round = await getRound(tx, key, true);
+    if (!isLive(round)) throw badRequest('This round is not a live quiz');
+    if (round.status !== 'live') throw conflict(round.status === 'paused' ? 'Resume the round first.' : 'The round is not running.');
+    const [live] = await tx`select * from quiz_live where round_id = ${round.id} for update`;
+    if (!live) throw conflict('The quiz has not started.');
+    if (live.step !== step) throw conflict('The quiz has already moved on.');
+    await audit(tx, actor, 'quiz.next', 'round', key, { from: live.phase, question: live.question_index + 1 });
+    if (live.phase === 'leaderboard') {
+      await openQuestion(ctx, tx, round, live.question_index + 1);
+      return false;
+    }
+    const [{ n }] = await tx`select count(*)::int n from questions where round_id = ${round.id} and active`;
+    if (live.phase === 'reveal' && live.question_index + 1 >= n) return true;
+    await tx`update quiz_live set phase = ${live.phase === 'question' ? 'reveal' : 'leaderboard'}, step = step + 1, updated_at = now() where round_id = ${round.id}`;
+    await ctx.bus.publish(tx, 'quiz');
+    return false;
+  });
+  if (end) await transitionRound(ctx, key, 'end', actor);
+}
+
+/**
+ * Practice games: clear every answer and score of this round and make it ready to start again.
+ * Questions, teams and settings stay. Published results must be unpublished first, so the real
+ * game cannot be wiped in one click; the cleared standings are kept in the audit log.
+ */
+export async function resetLive(ctx: Ctx, key: string, version: number, actor: Actor) {
+  return ctx.sql.begin(async (tx) => {
+    const round = await getRound(tx, key, true);
+    if (!isLive(round)) throw badRequest('Only the live quiz can be reset');
+    if (round.version !== version) throw conflict('Round changed since you loaded it. Refresh and retry.');
+    if (round.status === 'published') throw conflict('These results are published. Unpublish them first.');
+    if (!round.startedAt) throw conflict('This round has not been played yet.');
+    const cleared = await tx`select t.code, s.points::float8 points from round_scores s join teams t on t.id = s.team_id where s.round_id = ${round.id} order by s.points desc, t.code`;
+    await tx`
+      insert into score_ledger (round_id, team_id, component, old_points, new_points, cause, actor_id)
+      select round_id, team_id, component, points, 0, 'round reset', ${actor.id} from round_scores where round_id = ${round.id}`;
+    await tx`
+      insert into score_ledger (round_id, team_id, component, old_points, new_points, cause, ref, actor_id)
+      select round_id, team_id, 'adjustment', points, 0, 'round reset', id::text, ${actor.id} from score_adjustments where round_id = ${round.id} and voided_at is null`;
+    await tx`update score_adjustments set voided_at = now(), voided_by = ${actor.id}, void_reason = 'round reset' where round_id = ${round.id} and voided_at is null`;
+    await tx`delete from quiz_live where round_id = ${round.id}`;
+    await tx`delete from quiz_answers where round_id = ${round.id}`;
+    await tx`delete from quiz_results where round_id = ${round.id}`;
+    await tx`delete from round_scores where round_id = ${round.id}`;
+    await tx`update round_entries set status = 'eligible', started_at = null, submitted_at = null, finalised_at = null where round_id = ${round.id} and status <> 'disqualified'`;
+    await populateEntries(tx, round);
+    await tx`
+      update rounds set status = 'ready', started_at = null, ends_at = null, ended_at = null, published_at = null, remaining_at_pause_sec = null,
+        version = version + 1, updated_at = now() where id = ${round.id}`;
+    await audit(tx, actor, 'round.reset', 'round', key, { from: round.status, cleared: cleared.map((c) => ({ ...c })) });
+    for (const topic of ['round', 'quiz', 'leaderboard']) await ctx.bus.publish(tx, topic);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Answers
+// ---------------------------------------------------------------------------
+
+const markJoined = (ctx: Ctx, db: Db, round: Round, teamId: string) =>
+  db`update round_entries set status = 'started', started_at = coalesce(started_at, ${ctx.clock.now()}) where round_id = ${round.id} and team_id = ${teamId} and status = 'eligible'`;
+
+/** Lock a team's answer. The reply never says whether it was right; that comes with the reveal. */
+export async function answerLive(ctx: Ctx, key: string, teamId: string, userId: string, questionId: string, selected: number[]) {
+  const round = await ctx.sql.begin(async (tx) => {
+    const { round } = await requireParticipantAccess(tx, key, teamId);
+    if (!isLive(round)) throw badRequest('This round is not a live quiz');
+    if (round.status === 'paused') throw conflict('The round is paused.');
+    if (round.status !== 'live') throw conflict('The round is not running.');
+    // Share lock: the question cannot close between this check and the insert.
+    const [live] = await tx`select * from quiz_live where round_id = ${round.id} for share`;
+    const now = ctx.clock.now();
+    if (!live || live.phase !== 'question' || live.question_id !== questionId || now.getTime() > live.closes_at.getTime() + LIVE_GRACE_MS) throw conflict('This question is closed.');
+    if (now < live.opens_at) throw conflict('Answers are not open yet.');
+    const [q] = await tx`select type, options from questions where id = ${questionId}`;
+    const clean = [...new Set(selected)].sort((a, b) => a - b);
+    if (!clean.length) throw badRequest('Choose an answer');
+    if (clean.some((i) => i >= q!.options.length)) throw badRequest('Invalid option');
+    if (q!.type === 'single' && clean.length > 1) throw badRequest('This question accepts one option');
+    const saved = await tx`
+      insert into quiz_answers (round_id, team_id, question_id, selected, served_at, answered_at, locked, updated_at, updated_by)
+      values (${round.id}, ${teamId}, ${questionId}, ${tx.json(clean)}, ${live.opens_at}, ${now}, true, ${now}, ${userId})
+      on conflict do nothing returning 1`;
+    if (!saved.length) throw conflict('Your team has already answered this question.');
+    await markJoined(ctx, tx, round, teamId);
+    await ctx.bus.publish(tx, 'staff');
+    return round;
+  });
+  // After the commit, so that of two simultaneous last answers one sees both.
+  await closeIfAllAnswered(ctx, round, questionId);
+  return { accepted: true };
+}
+
+// ---------------------------------------------------------------------------
+// What each screen sees
+// ---------------------------------------------------------------------------
+
+interface Standing {
+  teamId: string;
+  code: string;
+  name: string;
+  score: number;
+  correct: number;
+  timeTakenMs: number;
+  rank: number;
+  /** Places gained (+) or lost (−) by the latest question. */
+  moved: number;
+}
+
+function rankAll(teams: readonly any[], questions: any[], answers: ReturnType<typeof answersByTeam>): Standing[] {
+  const keys = questions.map(keyOf);
+  const rows = teams.map((t) => {
+    const m = markLive(keys, answers.get(t.id) ?? new Map());
+    return { teamId: t.id as string, code: t.code as string, name: t.name as string, score: m.score, correct: m.correct, timeTakenMs: m.timeTakenMs, rank: 0, moved: 0 };
+  });
+  rows.sort((a, b) => b.score - a.score || a.code.localeCompare(b.code));
+  // Equal scores share a place.
+  rows.forEach((r, i) => (r.rank = i > 0 && rows[i - 1]!.score === r.score ? rows[i - 1]!.rank : i + 1));
+  return rows;
+}
+
+async function liveState(ctx: Ctx, round: Round, teamId: string | null) {
+  const db = ctx.sql;
+  const [live] = await db`select *, (extract(epoch from paused_left) * 1000)::int paused_left_ms from quiz_live where round_id = ${round.id}`;
+  if (!live) throw notFound('The quiz has not started');
+  const questions = await activeQuestions(db, round);
+  const rows = await db`select * from quiz_answers where round_id = ${round.id}`;
+  const teams = await db`
+    select t.id, t.code, t.name, e.status from round_entries e join teams t on t.id = e.team_id
+    where e.round_id = ${round.id} and e.status <> 'disqualified' order by t.code`;
+  const phase = live.phase as 'question' | 'reveal' | 'leaderboard' | 'finished';
+  const index: number = live.question_index;
+  const q = questions[index]!;
+  const answers = answersByTeam(rows);
+
+  // While a question is open its answers must not move the standings: that would give them away.
+  const before = rankAll(teams, questions.slice(0, index), answers);
+  const standings = phase === 'question' ? before : rankAll(teams, questions.slice(0, index + 1), answers);
+  if (phase !== 'question' && index > 0) {
+    const old = new Map(before.map((s) => [s.teamId, s.rank]));
+    for (const s of standings) s.moved = old.get(s.teamId)! - s.rank;
+  }
+
+  const here = rows.filter((r) => r.question_id === q.id && teams.some((t) => t.id === r.team_id));
+  const mine = teamId ? here.find((r) => r.team_id === teamId) : null;
+  const mark = teamId ? markLive([keyOf(q)], answers.get(teamId) ?? new Map()).breakdown[q.id]! : null;
+  return {
+    mode: 'live' as const,
+    round: roundPublicView(round, ctx.clock.now()),
+    step: live.step as number,
+    phase,
+    index,
+    total: questions.length,
+    maxPoints: LIVE_POINTS,
+    graceMs: LIVE_GRACE_MS,
+    opensAt: live.opens_at.toISOString() as string,
+    closesAt: live.closes_at.toISOString() as string,
+    pausedLeftMs: live.paused_left_ms as number | null,
+    question: { id: q.id, type: q.type, category: q.category, prompt: q.prompt, code: q.code, options: q.options as string[], timeLimitSec: q.time_limit_sec },
+    reveal:
+      phase === 'reveal' || phase === 'leaderboard'
+        ? { correct: q.correct as number[], explanation: q.explanation as string | null, counts: (q.options as string[]).map((_, i) => here.filter((r) => (r.selected as number[]).includes(i)).length) }
+        : null,
+    selected: (mine?.selected as number[] | undefined) ?? null,
+    result: phase !== 'question' && mark ? mark : null,
+    me: teamId ? standings.find((s) => s.teamId === teamId) ?? null : null,
+    standings: !teamId || phase === 'finished' ? standings : phase === 'leaderboard' ? standings.slice(0, 5) : [],
+    teamCount: teams.length,
+    joined: teams.filter((t) => t.status !== 'eligible').length,
+    answered: here.length,
+  };
+}
+
+export async function liveForTeam(ctx: Ctx, key: string, teamId: string) {
+  await tickLive(ctx);
+  const { round } = await requireParticipantAccess(ctx.sql, key, teamId);
+  if (!isLive(round)) throw forbidden('This round is not a live quiz');
+  if (round.status === 'live') await markJoined(ctx, ctx.sql, round, teamId);
+  return liveState(ctx, round, teamId);
+}
+
+/** Host view. Safe to project: the answer appears only at the reveal. */
+export async function liveForHost(ctx: Ctx, key: string) {
+  await tickLive(ctx);
+  const round = await getRound(ctx.sql, key);
+  if (!isLive(round)) throw badRequest('This round is not a live quiz');
+  return liveState(ctx, round, null);
+}

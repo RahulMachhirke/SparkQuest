@@ -19,7 +19,7 @@ It covers:
 | Area | State |
 | --- | --- |
 | Core engine (auth, roles, timer, scoring ledger, audit log, live updates) | Done |
-| Round 1 — Rapid Fire (per-question timer, speed points, streaks, live room monitor, read-only question list) | Done, scored on the server |
+| Round 1 — Rapid Fire (live quiz hosted by the admin, questions from an Excel file) | Done, scored on the server |
 | Round 4 — Reverse Logic (pen and paper; admin types each team's marks) | Done |
 | Round 2 — Bug Hunt (code editor, run, submit, Judge0 verdicts) | Done, tested end to end on real compilers |
 | Team management, CSV import and credential slips (one login per team) | Done |
@@ -165,17 +165,18 @@ from **Admin → Teams**.
 ## Try Round 1 (Rapid Fire)
 
 1. Sign in as `admin`. Go to **Settings** and select **Confirm settings**.
-2. Go to **Rounds → Rapid Fire**. Check the format, streak bonus and question list, then select
-   **Save and confirm** and **Mark ready**.
-3. In a private window, sign in as `anv001`, open **Rapid Fire** and select **Wait here**. The team
-   now shows as *Ready* in the admin's team monitor.
-4. Select **Start round** in the admin window. The team screen starts by itself: one question at
-   a time, each with its own timer.
-5. A correct answer scores half its points, plus up to half again for speed, plus a streak bonus
-   (5% of the question's points per correct answer in a row). Wrong or missed answers score 0
-   (or the negative marks, if turned on) and reset the streak. Everything is scored on the server;
-   the browser never sees the answer key before answering.
-6. When the round ends, **Review** and **Publish** it to put the scores on the public leaderboard.
+2. Go to **Rounds → Rapid Fire**. Under **Questions**, select **Upload Excel file** (Kahoot template,
+   `.xlsx`) and replace the demo questions. Then select **Save and confirm** and **Mark ready**.
+3. In private windows, sign in as `anv001`, `anv002`, … and open **Rapid Fire → Wait here**.
+4. Select **Start round**. Every team gets the same question at the same time. It closes when time
+   runs out or every joined team has answered. One button then moves everyone on: answer →
+   leaderboard → next question.
+5. A correct answer scores 1000 points at once, falling evenly to 500 at the end of the timer.
+   Wrong or missing answers score 0, and multi-select needs the exact set. There is no streak bonus.
+   Scoring is on the server; the browser never gets the answer before the question closes.
+6. After the last question select **Finish quiz**, then **Move to review** and **Publish results**.
+7. To play a practice game again, select **Reset round**. It clears the round's answers and scores and
+   keeps the questions and teams. Published results must be unpublished first.
 
 ## Try Round 2 (Bug Hunt)
 

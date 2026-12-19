@@ -74,7 +74,7 @@ export async function getRoundById(db: Db, id: string): Promise<Round> {
 
 /** Default round definitions. Durations not fixed by the proposal are demonstration defaults. */
 export const DEFAULT_ROUNDS: { key: string; seq: number; title: string; kind: RoundKind; durationSec: number; enabled: boolean; config: any }[] = [
-  { key: 'r1', seq: 1, title: 'Rapid Fire', kind: 'quiz', durationSec: 20 * 60, enabled: true, config: { mode: 'rapid', weight: 1, eligibility: 'qualified', briefing: 'One question at a time, each with its own timer. Faster correct answers earn more points and correct answers in a row add a streak bonus. Some questions have more than one correct option.' } },
+  { key: 'r1', seq: 1, title: 'Rapid Fire', kind: 'quiz', durationSec: 20 * 60, enabled: true, config: { mode: 'live', weight: 1, eligibility: 'qualified', briefing: 'Everyone answers the same question at the same time. Faster correct answers earn more points. Some questions have more than one correct option.' } },
   { key: 'r2', seq: 2, title: 'Bug Hunt', kind: 'code', durationSec: 45 * 60, enabled: true, config: { weight: 1, eligibility: 'qualified', briefing: 'Each problem ships with broken code. Find and fix the syntax, runtime and logic errors, then submit.' } },
   { key: 'r3', seq: 3, title: 'Blind Coding', kind: 'blind', durationSec: 15 * 60, enabled: false, config: { weight: 1, eligibility: 'qualified', briefing: 'One member per team writes a program in a randomly assigned language without seeing the output.' } },
   { key: 'r4', seq: 4, title: 'Reverse Logic', kind: 'manual', durationSec: 20 * 60, enabled: true, config: { weight: 1, eligibility: 'advanced', briefing: 'Pen-and-paper round. Read the code listing and write the step-by-step algorithm it implements.' } },
@@ -171,6 +171,7 @@ export function roundPublicView(r: Round, now: Date, extraSec = 0) {
     serverNow: now.toISOString(),
     scheduledAt: r.scheduledAt?.toISOString() ?? null,
     briefing: r.config.briefing,
+    quizMode: r.kind === 'quiz' ? (r.config.mode as string) : null,
     weight: r.config.weight,
   };
 }
@@ -231,17 +232,20 @@ export async function transitionRound(ctx: Ctx, key: string, action: RoundAction
       if (n === 0) throw badRequest('No teams are entered in this round. Populate or add entries first.');
     }
     const r = round;
+    // A hosted quiz runs until the admin finishes it, so it has no round deadline.
+    const hosted = r.kind === 'quiz' && r.config.mode === 'live';
     switch (action) {
       case 'ready':
         if (r.config.eligibility !== 'selected') await populateEntries(tx, r);
         await tx`update rounds set status = ${to} where id = ${r.id}`;
         break;
       case 'start':
-        await tx`update rounds set status = 'live', started_at = ${now}, ends_at = ${new Date(now.getTime() + r.durationSec * 1000)}, remaining_at_pause_sec = null where id = ${r.id}`;
+        await tx`update rounds set status = 'live', started_at = ${now}, ends_at = ${hosted ? null : new Date(now.getTime() + r.durationSec * 1000)}, remaining_at_pause_sec = null where id = ${r.id}`;
         break;
       case 'pause': {
         const rem = remainingSec(timerOf(r), now);
         await tx`update rounds set status = 'paused', ends_at = null, remaining_at_pause_sec = ${rem} where id = ${r.id}`;
+        if (hosted) await tx`update quiz_live set paused_left = greatest(interval '0', closes_at - ${now}::timestamptz) where round_id = ${r.id} and phase = 'question'`;
         // Rapid fire: freeze each team's per-question timer too.
         if (r.kind === 'quiz') {
           await tx`update quiz_answers set paused_elapsed_ms = greatest(0, floor(extract(epoch from (${now}::timestamptz - served_at)) * 1000))::int
@@ -250,7 +254,11 @@ export async function transitionRound(ctx: Ctx, key: string, action: RoundAction
         break;
       }
       case 'resume':
-        await tx`update rounds set status = 'live', ends_at = ${new Date(now.getTime() + (r.remainingAtPauseSec ?? 0) * 1000)}, remaining_at_pause_sec = null where id = ${r.id}`;
+        await tx`update rounds set status = 'live', ends_at = ${hosted ? null : new Date(now.getTime() + (r.remainingAtPauseSec ?? 0) * 1000)}, remaining_at_pause_sec = null where id = ${r.id}`;
+        if (hosted) {
+          await tx`update quiz_live set opens_at = ${now}::timestamptz + paused_left - (closes_at - opens_at), closes_at = ${now}::timestamptz + paused_left, paused_left = null, step = step + 1
+                   where round_id = ${r.id} and paused_left is not null`;
+        }
         if (r.kind === 'quiz') {
           await tx`update quiz_answers set served_at = ${now}::timestamptz - make_interval(secs => paused_elapsed_ms / 1000.0), paused_elapsed_ms = null
                    where round_id = ${r.id} and paused_elapsed_ms is not null and not locked`;
@@ -281,6 +289,7 @@ export async function extendRound(ctx: Ctx, key: string, seconds: number, actor:
   if (!Number.isInteger(seconds) || seconds === 0 || Math.abs(seconds) > 3600) throw badRequest('Extension must be a non-zero whole number of seconds up to 3600');
   return ctx.sql.begin(async (tx) => {
     const round = await getRound(tx, key, true);
+    if (round.kind === 'quiz' && round.config.mode === 'live') throw badRequest('The live quiz has no round timer to extend');
     if (teamId) {
       const res = await tx`update round_entries set extra_sec = greatest(0, extra_sec + ${seconds}) where round_id = ${round.id} and team_id = ${teamId} returning extra_sec`;
       if (!res[0]) throw notFound('Team is not entered in this round');

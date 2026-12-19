@@ -4,6 +4,7 @@ import { audit, SYSTEM_ACTOR, type Actor } from '../lib/audit.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { markQuiz, markRapid, type QuizQuestionKey, type RapidAnswer, type RapidQuestionKey } from '../domain/scoring.js';
 import { assertAccepting, getEntry, getRound, requireParticipantAccess, timerOf, roundPublicView, type Round } from './rounds.js';
+import { isLive, liveForTeam, markLiveAttempt } from './live-quiz.js';
 import { recomputeTeamRound } from './scores.js';
 import { createHash } from 'node:crypto';
 
@@ -37,6 +38,7 @@ function seededOrder<T extends { id: string }>(items: T[], seed: string): T[] {
 export async function getQuizForTeam(ctx: Ctx, key: string, teamId: string) {
   const { round, entry } = await requireParticipantAccess(ctx.sql, key, teamId);
   if (round.kind !== 'quiz') throw badRequest('Not a quiz round');
+  if (isLive(round)) return liveForTeam(ctx, key, teamId);
   if (isRapid(round)) return getRapidForTeam(ctx, key, teamId);
   if (entry.status === 'eligible' && round.status === 'live') {
     await ctx.sql`update round_entries set status = 'started', started_at = coalesce(started_at, ${ctx.clock.now()}) where round_id = ${round.id} and team_id = ${teamId} and status = 'eligible'`;
@@ -63,7 +65,7 @@ export async function saveAnswer(ctx: Ctx, key: string, teamId: string, userId: 
   return ctx.sql.begin(async (tx) => {
     const { round, entry } = await requireParticipantAccess(tx, key, teamId);
     if (round.kind !== 'quiz') throw badRequest('Not a quiz round');
-    if (isRapid(round)) throw badRequest('Rapid fire answers are locked one question at a time');
+    if (round.config.mode !== 'exam') throw badRequest('Answers in this round are locked one question at a time');
     assertAccepting(ctx, round, entry);
     const [done] = await tx`select 1 from quiz_results where round_id = ${round.id} and team_id = ${teamId}`;
     if (done) throw conflict('Your answers have already been submitted.');
@@ -93,7 +95,9 @@ export async function finaliseQuiz(ctx: Ctx, tx: Tx, round: Round, teamId: strin
   const [existing] = await tx`select * from quiz_results where round_id = ${round.id} and team_id = ${teamId}`;
   if (existing) return { alreadyFinalised: true, result: existing };
   let marked: { score: number; correct: number; wrong: number; unanswered: number; breakdown: unknown; maxStreak?: number; timeTakenMs?: number };
-  if (isRapid(round)) {
+  if (isLive(round)) {
+    marked = await markLiveAttempt(tx, round, teamId);
+  } else if (isRapid(round)) {
     marked = await markRapidAttempt(tx, round, teamId);
   } else {
     const questions = await tx`select id, type, correct, marks, negative_marks from questions where round_id = ${round.id} and active order by seq`;
@@ -123,6 +127,7 @@ export async function submitQuiz(ctx: Ctx, key: string, teamId: string, actor: A
     if (round.kind !== 'quiz') throw badRequest('Not a quiz round');
     const [done] = await tx`select 1 from quiz_results where round_id = ${round.id} and team_id = ${teamId}`;
     if (done) return { alreadyFinalised: true };
+    if (isLive(round)) throw badRequest('The live quiz ends for everyone together');
     assertAccepting(ctx, round, entry);
     const r = await finaliseQuiz(ctx, tx, round, teamId, 'submitted', actor);
     return { alreadyFinalised: r.alreadyFinalised };

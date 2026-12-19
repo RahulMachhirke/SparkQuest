@@ -3,6 +3,7 @@ import type { Ctx } from './context.js';
 import { createListenDb } from './lib/db.js';
 import { claimJob, processJob } from './services/evaluation.js';
 import { tickRounds } from './services/rounds.js';
+import { tickLive } from './services/live-quiz.js';
 import { tickRelay } from './services/relay.js';
 
 /**
@@ -49,6 +50,7 @@ export function startWorker(ctx: Ctx, opts: { concurrency?: number; id?: string 
   const ticker = setInterval(async () => {
     try {
       await tickRounds(ctx);
+      await tickLive(ctx);
       await tickRelay(ctx);
       await ctx.sql`
         insert into worker_heartbeats (worker_id, last_beat_at, info) values (${workerId}, now(), ${ctx.sql.json({ concurrency, judge: ctx.judge.mode })})

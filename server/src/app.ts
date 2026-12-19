@@ -71,7 +71,7 @@ export async function buildApp(ctx: Ctx, opts: { serveStatic?: boolean } = {}): 
     timeWindow: '1 minute',
     // Whole college labs share one public IP: key on the session where possible.
     keyGenerator: (req) => req.cookies?.[SESSION_COOKIE]?.slice(0, 24) ?? req.ip,
-    errorResponseBuilder: () => ({ error: { code: 'rate_limited', message: 'Too many requests. Slow down and try again.' } }),
+    errorResponseBuilder: () => ({ statusCode: 429, error: { code: 'rate_limited', message: 'Too many requests. Slow down and try again.' } }),
   });
 
   app.decorateRequest('user', null);

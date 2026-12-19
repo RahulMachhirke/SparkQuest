@@ -65,7 +65,53 @@ export function markQuiz(questions: QuizQuestionKey[], answers: Map<string, numb
 }
 
 // ---------------------------------------------------------------------------
-// Rapid Fire (Round 1 as designed on the original `main` app)
+// Live quiz (Round 1): one shared question at a time, hosted by the admin
+// ---------------------------------------------------------------------------
+
+/** Points for an instant correct answer; a correct answer on the last second earns half. */
+export const LIVE_POINTS = 1000;
+
+export interface LiveQuestionKey {
+  id: string;
+  correct: number[];
+  timeLimitSec: number;
+}
+export interface LiveAnswer {
+  selected: number[];
+  elapsedMs: number;
+}
+
+/** 1000 × (1 − time used ÷ time limit ÷ 2), whole points; the first half second is free. */
+export function livePoints(elapsedMs: number, timeLimitSec: number) {
+  if (elapsedMs < 500) return LIVE_POINTS;
+  return Math.round(LIVE_POINTS * (1 - Math.min(1, elapsedMs / (timeLimitSec * 1000)) / 2));
+}
+
+/** Multi-select needs exactly the correct set. Wrong and missing answers score 0. No streaks. */
+export function markLive(questions: LiveQuestionKey[], answers: Map<string, LiveAnswer>) {
+  const breakdown: Record<string, { points: number; outcome: QuizOutcome }> = {};
+  const out = { score: 0, correct: 0, wrong: 0, unanswered: 0, timeTakenMs: 0, breakdown };
+  for (const q of questions) {
+    const a = answers.get(q.id);
+    if (!a) {
+      out.unanswered++;
+      breakdown[q.id] = { points: 0, outcome: 'unanswered' };
+      continue;
+    }
+    const elapsed = Math.min(Math.max(a.elapsedMs, 0), q.timeLimitSec * 1000);
+    out.timeTakenMs += elapsed;
+    const right = a.selected.length === q.correct.length && q.correct.every((c) => a.selected.includes(c));
+    const points = right ? livePoints(elapsed, q.timeLimitSec) : 0;
+    breakdown[q.id] = { points, outcome: right ? 'correct' : 'wrong' };
+    out.score += points;
+    if (right) out.correct++;
+    else out.wrong++;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Rapid Fire, self-paced (the format of the original `main` app)
 // ---------------------------------------------------------------------------
 
 export interface RapidQuestionKey extends QuizQuestionKey {

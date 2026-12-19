@@ -164,6 +164,8 @@ export function Banner({ kind, children }: { kind: 'info' | 'warn' | 'err' | 'ok
 /** Countdown driven by the server's absolute end time (or a frozen value while paused). */
 export function Countdown({ status, endsAt, remainingSec, compact }: { status: string; endsAt: string | null; remainingSec: number; compact?: boolean }) {
   const now = useNow(500);
+  // A hosted quiz has no round deadline: say where it is instead of showing 00:00.
+  if ((status === 'live' && !endsAt) || (status === 'paused' && remainingSec <= 0)) return <span className="timer"><span className="tag">{status === 'live' ? 'LIVE' : 'PAUSED'}</span></span>;
   const left = status === 'live' && endsAt ? Math.max(0, (Date.parse(endsAt) - now) / 1000) : status === 'paused' ? remainingSec : ['draft', 'scheduled', 'ready'].includes(status) ? remainingSec : 0;
   const done = status === 'live' ? left <= 0 : !['paused', 'draft', 'scheduled', 'ready'].includes(status);
   const cls = done ? 'done' : status === 'paused' ? 'paused' : left <= 60 ? 'low' : '';

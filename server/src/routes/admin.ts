@@ -11,7 +11,8 @@ import { allowedActions, remainingSec } from '../domain/timing.js';
 import { getCompetition } from '../services/competition.js';
 import { extendRound, getRound, listRounds, populateEntries, preflight, tickRounds, timerOf, transitionRound } from '../services/rounds.js';
 import { adminQuestions } from '../services/quiz.js';
-import { adminProblem, adminProblemList } from '../services/content.js';
+import { adminProblem, adminProblemList, importQuestions } from '../services/content.js';
+import { parseQuestionFile } from '../services/question-file.js';
 import { addMember, issueCredentials, listTeams, registerTeam, registrationSchema, updateMember, updateTeam } from '../services/teams.js';
 import { invalidateSubmission, manualVerdict, requeueFailed, requeueSubmission, submissionSummary } from '../services/submissions.js';
 import { queueStats, clearLanguageCache } from '../services/evaluation.js';
@@ -21,6 +22,7 @@ import { forceReleaseLease, manualHandoff, relayStateFor, restoreRevision, setWo
 import { addAdjustment, buildLeaderboard, finalResults, podiumTies, publishFinalResults, recomputeRound, setFreeze, verifyScores, voidAdjustment } from '../services/scores.js';
 import { applyQualification, qualificationPreview } from '../services/qualification.js';
 import { finaliseQuiz, rapidProgress } from '../services/quiz.js';
+import { hostNext, isLive, liveForHost, resetLive } from '../services/live-quiz.js';
 import { marksSheet, publishMarks, saveMarks } from '../services/marks.js';
 
 const uuid = z.uuid();
@@ -324,6 +326,7 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
     return ctx.sql.begin(async (tx) => {
       const r = await getRound(tx, req.params.key);
       if (r.kind !== 'quiz') throw badRequest('Not a quiz round');
+      if (isLive(r)) throw badRequest('The live quiz ends for everyone together');
       const res = await finaliseQuiz(ctx, tx, r, teamId, 'organiser', actorOf(req));
       return { alreadyFinalised: res.alreadyFinalised };
     });
@@ -334,6 +337,26 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
     return rapidProgress(ctx, req.params.key);
   });
 
+  // Live quiz: the host's screen and its one "next" button.
+  api.get<{ Params: { key: string } }>('/admin/rounds/:key/live', async (req) => {
+    requireRole(req, 'admin');
+    return liveForHost(ctx, req.params.key);
+  });
+  api.post<{ Params: { key: string } }>('/admin/rounds/:key/live/next', async (req) => {
+    requireRole(req, 'admin');
+    const { step } = parse(z.object({ step: z.number().int() }), req.body);
+    await hostNext(ctx, req.params.key, step, actorOf(req));
+    return liveForHost(ctx, req.params.key);
+  });
+
+  /** Clear a practice game so the round can be played again. */
+  api.post<{ Params: { key: string } }>('/admin/rounds/:key/reset', async (req) => {
+    requireRole(req, 'admin');
+    const { version } = parse(z.object({ version: z.number().int() }), req.body);
+    await resetLive(ctx, req.params.key, version, actorOf(req));
+    return { ok: true };
+  });
+
   api.post<{ Params: { key: string } }>('/admin/rounds/:key/recompute', async (req) => {
     requireRole(req, 'admin');
     const n = await recomputeRound(ctx, req.params.key, 'organiser recompute', actorOf(req).id);
@@ -342,11 +365,27 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
   });
 
   // ---------------------------------------------------------------------------
-  // Questions (read-only: the question bank is loaded from files, not edited here)
+  // Questions (loaded from an Excel file; not edited one by one here)
   // ---------------------------------------------------------------------------
   api.get<{ Params: { key: string } }>('/admin/rounds/:key/questions', async (req) => {
     requireRole(req, 'admin');
     return adminQuestions(ctx.sql, req.params.key);
+  });
+
+  api.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
+
+  /** Check an .xlsx question sheet. With ?apply=1, also replace the round's questions with it. */
+  api.post<{ Params: { key: string }; Querystring: { apply?: string } }>('/admin/rounds/:key/questions/file', { bodyLimit: 5 * 1024 * 1024 }, async (req) => {
+    requireRole(req, 'admin');
+    if (!Buffer.isBuffer(req.body) || !req.body.length) throw badRequest('Choose an Excel (.xlsx) file');
+    const sheet = await parseQuestionFile(req.body);
+    const apply = req.query.apply === '1';
+    if (apply) {
+      if (sheet.errors.length) throw badRequest(`Fix the ${sheet.errors.length} problem(s) in the file first. Nothing was changed.`);
+      await importQuestions(ctx, actorOf(req), req.params.key, sheet.questions, true);
+      await ctx.bus.publish(ctx.sql, 'staff');
+    }
+    return { ...sheet, applied: apply };
   });
 
   // ---------------------------------------------------------------------------

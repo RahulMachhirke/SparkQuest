@@ -2,6 +2,7 @@ import type { Ctx } from './context.js';
 import { migrate } from './lib/migrate.js';
 import { ensureDefaultRounds, setRoundHooks } from './services/rounds.js';
 import { finaliseAllOnEnd } from './services/quiz.js';
+import { finishLive, isLive, startLive } from './services/live-quiz.js';
 import { finaliseRelayOnEnd } from './services/relay.js';
 import { recomputeTeamRound } from './services/scores.js';
 
@@ -12,7 +13,11 @@ export function installEngine() {
   if (installed) return;
   installed = true;
   setRoundHooks({
+    onStarted: async (ctx, tx, round) => {
+      if (isLive(round)) await startLive(ctx, tx, round);
+    },
     onEnded: async (ctx, tx, round, actor) => {
+      if (isLive(round)) await finishLive(ctx, tx, round);
       if (round.kind === 'quiz') {
         const n = await finaliseAllOnEnd(ctx, tx, round, actor);
         if (n) ctx.log.info({ round: round.key, finalised: n }, 'quiz attempts finalised at round end');
