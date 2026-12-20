@@ -9,7 +9,7 @@ export function ThemeToggle() {
   const { theme, toggle } = useTheme();
   const label = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
   return (
-    <button className="btn ghost icon theme-toggle" onClick={toggle} title={label} aria-label={label}>
+    <button className="btn ghost icon theme-toggle" onClick={toggle} data-tip={label} aria-label={label}>
       {theme === 'dark' ? <Sun /> : <Moon />}
     </button>
   );
@@ -63,7 +63,7 @@ export function TopBar({ crumb, nav, right }: { crumb?: string; nav?: { to: stri
         <div className="row small">
           {/* One login per team: the team account's display name is the team name, so show it once. */}
           <span className="muted nowrap">{team ? <><span className="mono">{team.code}</span> · {team.name}{user.displayName !== team.name ? ` · ${user.displayName}` : ''}</> : user.displayName}</span>
-          <button className="btn ghost sm" onClick={() => logout().then(() => (location.href = '/login'))} title="Sign out">
+          <button className="btn ghost sm" onClick={() => logout().then(() => (location.href = '/login'))} data-tip="Sign out" aria-label="Sign out">
             <LogOut /> <span className="sr-only">Sign out</span>
           </button>
         </div>

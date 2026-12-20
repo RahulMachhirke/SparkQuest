@@ -44,8 +44,8 @@ export function QuizConfig({ r, onSaved }: { r: any; onSaved: () => void }) {
         {r.config.confirmed ? <span className="status ok">Confirmed</span> : <span className="status warn">Not confirmed</span>}
         {locked && <span className="xs muted">Locked while the round runs · {hosted ? 'live quiz' : rapid ? `self-paced · streak bonus ${c.streakBonusPct}%` : 'exam mode'}{c.negativeMarking && !hosted ? ' · negative marking' : ''}</span>}
         <div className="spacer" />
-        {!locked && <button className="btn" onClick={() => save(false)}>Save draft</button>}
-        <button className="btn primary" onClick={() => save(true)}>{locked ? 'Save briefing' : 'Save and confirm'}</button>
+        {!locked && <button data-tip="Save your changes but do not allow the round to start yet" className="btn" onClick={() => save(false)}>Save draft</button>}
+        <button data-tip={locked ? 'Save the text teams read' : 'Save, and allow this round to be started'} className="btn primary" onClick={() => save(true)}>{locked ? 'Save briefing' : 'Save and confirm'}</button>
       </div>
       <div className="panel-body config-grid">
         <fieldset disabled={locked} className="config-col">
@@ -131,7 +131,7 @@ export function QuizMonitor({ r }: { r: any }) {
                 {streaks && <td className="num mono">{t.maxStreak}×</td>}
                 <td className="num mono">{(t.timeTakenMs / 1000).toFixed(1)}s</td>
                 <td className="num mono"><strong>{fmt(t.score)}</strong></td>
-                <td className="right">{live && t.state !== 'finished' && t.state !== 'not_joined' && <button className="btn sm" onClick={() => finalise(t)}>Finish</button>}</td>
+                <td className="right">{live && t.state !== 'finished' && t.state !== 'not_joined' && <button data-tip="End the quiz for this team only and save its score" className="btn sm" onClick={() => finalise(t)}>Finish</button>}</td>
               </tr>
             ))}
           </tbody>
@@ -162,7 +162,7 @@ export function QuestionBank({ r }: { r: any }) {
         <h2>Questions</h2>
         <span className="xs muted">{active.length} active of {qs.length}{rapid ? ` · up to ${Math.ceil(totalTime / 60)} min of question time` : ''} · answer keys are never sent to participants</span>
         <div className="spacer" />
-        {editable(r.status) ? <button className="btn" onClick={() => setImporting(true)}><FileUp /> Upload Excel file</button> : <span className="xs muted">Locked: the round has started</span>}
+        {editable(r.status) ? <button data-tip="Choose an Excel file to replace all questions. You see a check before anything changes." className="btn" onClick={() => setImporting(true)}><FileUp /> Upload Excel file</button> : <span className="xs muted">Locked: the round has started</span>}
       </div>
       {importing && <QuestionUpload roundKey={r.key} current={qs.length} onClose={closeImport} onDone={() => { setImporting(false); void reload(); }} />}
       {qs.length === 0 ? (
@@ -247,8 +247,8 @@ function QuestionUpload({ roundKey, current, onClose, onDone }: { roundKey: stri
       onClose={onClose}
       footer={
         <>
-          <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={!ready || busy} onClick={apply}>{current ? `Replace ${current} with ${n}` : `Add ${n}`} question{n === 1 ? '' : 's'}</button>
+          <button data-tip="Close without changing the questions" className="btn" onClick={onClose}>Cancel</button>
+          <button data-tip={ready ? 'Replace all questions of this round with the ones below' : 'Choose a file without errors first'} className="btn primary" disabled={!ready || busy} onClick={apply}>{current ? `Replace ${current} with ${n}` : `Add ${n}`} question{n === 1 ? '' : 's'}</button>
         </>
       }
     >
@@ -257,7 +257,7 @@ function QuestionUpload({ roundKey, current, onClose, onDone }: { roundKey: stri
           Use the quiz template: Question (120 characters), Answer 1–4 (75 characters, at least two), Time limit in seconds, and Correct answer(s). One correct answer makes a single-choice question; several, like 1,3, make a multi-select one. Uploading replaces every question in this round.
         </p>
         <div className="row">
-          <label className="btn"><FileUp /> Choose Excel file<input type="file" accept=".xlsx" hidden disabled={busy} onChange={(e) => choose(e.target)} /></label>
+          <label data-tip="Pick the .xlsx question file from this computer" className="btn"><FileUp /> Choose Excel file<input type="file" accept=".xlsx" hidden disabled={busy} onChange={(e) => choose(e.target)} /></label>
           <span className="small muted">{busy ? 'Checking…' : name}</span>
         </div>
         {error && <Banner kind="err"><span>{error}</span></Banner>}

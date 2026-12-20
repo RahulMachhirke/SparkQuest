@@ -18,7 +18,7 @@ export default function LiveQuizPage({ round }: { round: any }) {
   const { user, team } = useSession();
   const [soundOn, setSoundOn] = useState(sounds.enabled);
   const waiting = ['draft', 'scheduled', 'ready'].includes(round.status);
-  const { data: s, error, reload } = useResource<LiveState>(waiting ? null : `/api/rounds/${round.key}/quiz`, { topics: (t) => t === 'quiz' || t === 'round', pollMs: 4000 });
+  const { data: s, error, reload } = useResource<LiveState>(waiting ? null : `/api/rounds/${round.key}/quiz`, { topics: (t) => t === 'quiz' || t === 'round' || t === 'leaderboard', pollMs: 4000 });
   const clock = useQuestionClock(s, reload);
 
   // One sound per change of phase, not per refresh.

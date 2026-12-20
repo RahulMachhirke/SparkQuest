@@ -9,7 +9,7 @@ import { AnswerTiles, QuestionText, StandingsList, TimeBar, useQuestionClock, ty
 export function LiveHost({ r, onEnded }: { r: any; onEnded: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const { data: s, error, reload, setData } = useResource<LiveState>(`/api/admin/rounds/${r.key}/live`, { topics: (t) => t === 'quiz' || t === 'round' || t === 'staff', pollMs: 4000 });
+  const { data: s, error, reload, setData } = useResource<LiveState>(`/api/admin/rounds/${r.key}/live`, { topics: (t) => t === 'quiz' || t === 'round' || t === 'staff' || t === 'leaderboard', pollMs: 4000 });
   const { leadSec, leftMs, leftSec, limitMs } = useQuestionClock(s, reload);
   if (!s) return <section className="panel">{error ? <ErrorState error={error} onRetry={reload} /> : <Loading />}</section>;
 
@@ -38,7 +38,7 @@ export function LiveHost({ r, onEnded }: { r: any; onEnded: () => void }) {
         </span>
         <div className="spacer" />
         {s.phase === 'question' && <strong className="num lq-left">{r.status === 'paused' ? 'Paused' : leadSec > 0 ? `Starts in ${leadSec}` : leftSec}</strong>}
-        {label && <button className="btn accent lg" onClick={next} disabled={busy || r.status !== 'live'}>{label} <ArrowRight /></button>}
+        {label && <button data-tip={{ question: 'Stop answers now and show the right one', reveal: last ? 'End the quiz and show the final standings' : 'Show the standings on every screen', leaderboard: 'Open the next question on every screen', finished: '' }[s.phase]} className="btn accent lg" onClick={next} disabled={busy || r.status !== 'live'}>{label} <ArrowRight /></button>}
       </div>
       <div className="panel-body stack" style={{ gap: 14 }}>
         {s.phase === 'question' && <TimeBar leftMs={leftMs} limitMs={limitMs} />}

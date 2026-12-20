@@ -9,6 +9,7 @@ import { SessionProvider } from './lib/session';
 import { ConfirmProvider, Loading, ToastProvider } from './components/ui';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
+import { TipLayer } from './components/Tips';
 import { RequireRole } from './components/Guards';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -22,6 +23,7 @@ createRoot(document.getElementById('root')!).render(
       <SessionProvider>
         <ToastProvider>
           <ConfirmProvider>
+            <TipLayer />
             <Suspense fallback={<Loading />}>
               <Routes>
                 <Route path="/" element={<Landing />} />

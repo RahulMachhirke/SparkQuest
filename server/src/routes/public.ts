@@ -6,7 +6,8 @@ import { forbidden, notFound } from '../lib/errors.js';
 import { getCompetition } from '../services/competition.js';
 import { listRounds, roundPublicView, tickRounds } from '../services/rounds.js';
 import { registerTeam, registrationSchema } from '../services/teams.js';
-import { buildLeaderboard, finalResults } from '../services/scores.js';
+import { publicBoard } from '../services/round-board.js';
+import { finalResults } from '../services/scores.js';
 import { login, logout } from '../services/auth.js';
 
 export async function publicRoutes(api: FastifyInstance, ctx: Ctx) {
@@ -66,10 +67,10 @@ export async function publicRoutes(api: FastifyInstance, ctx: Ctx) {
 
   api.get('/public/leaderboard', async () => {
     await spectatorGuard();
-    return buildLeaderboard(ctx.sql, 'public', ctx.clock.now());
+    return publicBoard(ctx.sql, ctx.clock.now());
   });
 
-  /** Projector view: active round timer, public leaderboard, pinned announcements. */
+  /** Projector view: active round timer, the current round's leaderboard, pinned announcements. */
   api.get('/public/projector', async () => {
     await spectatorGuard();
     await tickRounds(ctx);
@@ -88,7 +89,7 @@ export async function publicRoutes(api: FastifyInstance, ctx: Ctx) {
       active: active ? roundPublicView(active, now) : null,
       relay,
       next: rounds.find((r) => r.enabled && ['ready', 'scheduled'].includes(r.status))?.title ?? null,
-      leaderboard: await buildLeaderboard(ctx.sql, 'public', now),
+      leaderboard: await publicBoard(ctx.sql, now),
       announcements,
     };
   });

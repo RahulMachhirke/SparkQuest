@@ -106,10 +106,10 @@ export function PaperMarks({ r, onChanged }: { r: any; onChanged: () => void }) 
         <div className="row wrap">
           <input className="input" style={{ maxWidth: 280 }} placeholder="Find a team" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Find a team" />
           <div className="spacer" />
-          <button className="btn" onClick={exportCsv}><Download /> CSV</button>
-          {!published && <button className="btn" onClick={save} disabled={busy || changed.length === 0 || bad}><Save /> Save{changed.length ? ` ${changed.length}` : ''}</button>}
+          <button data-tip="Download these marks as a spreadsheet" className="btn" onClick={exportCsv}><Download /> CSV</button>
+          {!published && <button data-tip="Save the marks you typed. Teams do not see them yet." className="btn" onClick={save} disabled={busy || changed.length === 0 || bad}><Save /> Save{changed.length ? ` ${changed.length}` : ''}</button>}
           {bad && <span className="small" style={{ color: 'var(--err)' }} role="alert">Marks must be between 0 and {max}.</span>}
-          {!published && <button className="btn accent" onClick={publish} disabled={busy || changed.length > 0 || entered === 0} title={changed.length ? 'Save your changes first' : undefined}><Send /> Publish marks</button>}
+          {!published && <button className="btn accent" onClick={publish} disabled={busy || changed.length > 0 || entered === 0} data-tip={changed.length ? 'Save your changes first' : 'Show these marks to teams on the leaderboard'}><Send /> Publish marks</button>}
         </div>
       </div>
       <table className="table">

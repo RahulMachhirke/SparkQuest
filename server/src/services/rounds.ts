@@ -119,6 +119,14 @@ export async function populateEntries(db: Db, round: Round) {
   return ids.length;
 }
 
+/** A team verified after "Mark ready" still gets into the rounds that have not started. */
+export async function enterReadyRounds(tx: Tx, teamId: string) {
+  for (const round of (await listRounds(tx)).filter((r) => r.enabled && r.status === 'ready')) {
+    if (!(await eligibleTeamIds(tx, round)).includes(teamId)) continue;
+    await tx`insert into round_entries (round_id, team_id) values (${round.id}, ${teamId}) on conflict do nothing`;
+  }
+}
+
 export interface Entry {
   status: string;
   extraSec: number;
@@ -228,7 +236,7 @@ export async function transitionRound(ctx: Ctx, key: string, action: RoundAction
       if (issues.length && !(action === 'ready' && opts.force)) throw badRequest('Round is not ready to ' + action, { issues });
     }
     if (action === 'start') {
-      const [{ n }] = await tx`select count(*)::int n from round_entries where round_id = ${round.id} and status <> 'disqualified'`;
+      const [{ n }] = await tx`select count(*)::int n from round_entries e join teams t on t.id = e.team_id where e.round_id = ${round.id} and e.status <> 'disqualified' and t.status = 'verified'`;
       if (n === 0) throw badRequest('No teams are entered in this round. Populate or add entries first.');
     }
     const r = round;

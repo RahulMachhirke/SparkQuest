@@ -19,10 +19,11 @@ import { queueStats, clearLanguageCache } from '../services/evaluation.js';
 import { adminBlindOverview, recordAssignment } from '../services/blind.js';
 import { evaluationDetail, evaluationQueue, saveEvaluation } from '../services/manual.js';
 import { forceReleaseLease, manualHandoff, relayStateFor, restoreRevision, setWorkstationMode, tickRelay } from '../services/relay.js';
-import { addAdjustment, buildLeaderboard, finalResults, podiumTies, publishFinalResults, recomputeRound, setFreeze, verifyScores, voidAdjustment } from '../services/scores.js';
+import { addAdjustment, buildLeaderboard, finalResults, podiumTies, publishFinalResults, recomputeRound, setFreeze, setScore, verifyScores, voidAdjustment } from '../services/scores.js';
 import { applyQualification, qualificationPreview } from '../services/qualification.js';
 import { finaliseQuiz, rapidProgress } from '../services/quiz.js';
 import { hostNext, isLive, liveForHost, resetLive } from '../services/live-quiz.js';
+import { roundRows } from '../services/round-board.js';
 import { marksSheet, publishMarks, saveMarks } from '../services/marks.js';
 
 const uuid = z.uuid();
@@ -56,8 +57,9 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
     const roundRows = [];
     for (const r of rounds) {
       const [e] = await ctx.sql`
-        select count(*)::int entered, count(*) filter (where status in ('submitted','finalised'))::int submitted from round_entries where round_id = ${r.id}`;
-      roundRows.push({ key: r.key, title: r.title, kind: r.kind, status: r.status, enabled: r.enabled, remainingSec: remainingSec(timerOf(r), now), durationSec: r.durationSec, endsAt: r.endsAt, entered: e.entered, submitted: e.submitted, confirmed: r.config.confirmed, actions: allowedActions(r.status), version: r.version });
+        select count(*)::int entered, count(*) filter (where e.status in ('submitted','finalised'))::int submitted
+        from round_entries e join teams t on t.id = e.team_id where e.round_id = ${r.id} and t.status = 'verified'`;
+      roundRows.push({ key: r.key, title: r.title, kind: r.kind, quizMode: r.kind === 'quiz' ? r.config.mode : null, status: r.status, enabled: r.enabled, remainingSec: remainingSec(timerOf(r), now), durationSec: r.durationSec, endsAt: r.endsAt, entered: e.entered, submitted: e.submitted, confirmed: r.config.confirmed, actions: allowedActions(r.status), version: r.version });
     }
     return {
       serverNow: now.toISOString(),
@@ -131,6 +133,7 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
       z.object({
         name: z.string().trim().min(2).max(40).optional(),
         college: z.string().trim().min(2).max(120).optional(),
+        members: z.array(z.object({ id: uuid.optional(), name: z.string().trim().min(2, 'Member name is too short').max(60) })).max(6).optional(),
         feePaid: z.boolean().optional(),
         paymentRef: z.string().max(80).nullish(),
         notes: z.string().max(1000).nullish(),
@@ -217,7 +220,7 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
     requireRole(req, 'admin');
     await tickRounds(ctx);
     const now = ctx.clock.now();
-    return (await listRounds(ctx.sql)).map((r) => ({ key: r.key, seq: r.seq, title: r.title, kind: r.kind, status: r.status, enabled: r.enabled, durationSec: r.durationSec, remainingSec: remainingSec(timerOf(r), now), confirmed: r.config.confirmed, weight: r.config.weight, version: r.version }));
+    return (await listRounds(ctx.sql)).map((r) => ({ key: r.key, seq: r.seq, title: r.title, kind: r.kind, quizMode: r.kind === 'quiz' ? r.config.mode : null, status: r.status, enabled: r.enabled, durationSec: r.durationSec, remainingSec: remainingSec(timerOf(r), now), confirmed: r.config.confirmed, weight: r.config.weight, version: r.version }));
   });
 
   api.get<{ Params: { key: string } }>('/admin/rounds/:key', async (req) => {
@@ -226,7 +229,7 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
     const r = await getRound(ctx.sql, req.params.key);
     const now = ctx.clock.now();
     const entries = await ctx.sql`
-      select e.*, t.code, t.name, t.qualification, t.advanced from round_entries e join teams t on t.id = e.team_id where e.round_id = ${r.id} order by t.code`;
+      select e.*, t.code, t.name, t.qualification, t.advanced from round_entries e join teams t on t.id = e.team_id where e.round_id = ${r.id} and t.status = 'verified' order by t.code`;
     return {
       key: r.key,
       title: r.title,
@@ -634,7 +637,7 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
   // ---------------------------------------------------------------------------
   api.get('/admin/leaderboard', async (req) => {
     requireRole(req, 'admin');
-    return buildLeaderboard(ctx.sql, 'staff', ctx.clock.now());
+    return buildLeaderboard(ctx.sql, ctx.clock.now());
   });
 
   api.get('/admin/scores/team/:teamId', async (req) => {
@@ -653,9 +656,24 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
     return result;
   });
 
+  /** One round's board with calculated scores and manual changes side by side. */
+  api.get<{ Params: { key: string } }>('/admin/leaderboard/:key', async (req) => {
+    requireRole(req, 'admin');
+    const rounds = await listRounds(ctx.sql);
+    const round = rounds.find((r) => r.key === req.params.key);
+    if (!round) throw notFound('Round not found');
+    return { round: { key: round.key, title: round.title, status: round.status }, rows: await roundRows(ctx.sql, round, rounds) };
+  });
+
+  api.post('/admin/scores/set', async (req) => {
+    requireRole(req, 'admin');
+    const body = parse(z.object({ roundKey: z.string(), teamId: uuid, score: z.number().min(0).max(1_000_000), reason }), req.body);
+    return setScore(ctx, actorOf(req), body);
+  });
+
   api.post('/admin/scores/adjust', async (req) => {
     requireRole(req, 'admin');
-    const body = parse(z.object({ roundKey: z.string(), teamId: uuid, points: z.number().min(-1000).max(1000), kind: z.enum(['correction', 'penalty', 'bonus']), reason }), req.body);
+    const body = parse(z.object({ roundKey: z.string(), teamId: uuid, points: z.number().min(-1_000_000).max(1_000_000), kind: z.enum(['correction', 'penalty', 'bonus']), reason }), req.body);
     return addAdjustment(ctx, actorOf(req), body);
   });
 
@@ -765,7 +783,7 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
   // ---------------------------------------------------------------------------
   api.get('/admin/export/leaderboard.csv', async (req, reply) => {
     requireRole(req, 'admin');
-    const lb = await buildLeaderboard(ctx.sql, 'staff', ctx.clock.now());
+    const lb = await buildLeaderboard(ctx.sql, ctx.clock.now());
     const keys = lb.rounds.map((r) => r.key);
     const rows: unknown[][] = [['Rank', 'Tied', 'Team code', 'Team', 'College', ...lb.rounds.map((r) => r.title), 'Adjustments', 'Total', 'Pending evaluation']];
     for (const r of lb.rows) rows.push([r.rank, r.tied ? 'yes' : '', r.code, r.name, r.college, ...keys.map((k) => r.roundScores[k] ?? ''), r.adjustments, r.total, r.pending ? 'yes' : '']);

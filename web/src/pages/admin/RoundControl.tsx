@@ -6,21 +6,22 @@ import { useResource } from '../../lib/live';
 import { Banner, Countdown, ErrorState, Loading, RoundStatus, useConfirm, useToast } from '../../components/ui';
 import { LANG_LABEL, clock, time } from '../../lib/format';
 import { QuestionBank, QuizConfig, QuizMonitor } from './QuizAdmin';
+import { Fold, MoreMenu } from '../../components/Tips';
 import { LiveHost } from './LiveHost';
 import { PaperMarks } from './PaperMarks';
 
-const ACTION: Record<string, { label: string; confirm?: string; danger?: boolean }> = {
-  schedule: { label: 'Mark scheduled' },
-  ready: { label: 'Mark ready', confirm: 'Eligible teams are entered and the round can then be started. Content stays hidden from participants until you start.' },
-  start: { label: 'Start round', confirm: 'The timer starts for every entered team immediately and problems become visible.' },
-  pause: { label: 'Pause', confirm: 'All teams stop: no runs, submissions or saves until you resume. Remaining time is frozen.' },
-  resume: { label: 'Resume' },
-  end: { label: 'End round now', confirm: 'Ends the round for every team now. Submissions already received are still evaluated and counted.', danger: true },
-  evaluate: { label: 'Mark evaluating' },
-  review: { label: 'Move to review' },
-  publish: { label: 'Publish results', confirm: 'Participants and spectators will see this round’s scores.' },
-  unpublish: { label: 'Unpublish', confirm: 'Hides this round’s scores from participants again.', danger: true },
-  reopen_draft: { label: 'Back to draft' },
+const ACTION: Record<string, { label: string; tip: string; confirm?: string; danger?: boolean }> = {
+  schedule: { tip: "Mark this round as planned", label: 'Mark scheduled' },
+  ready: { tip: "Enter the verified teams and open their waiting screen. The round does not start yet.", label: 'Mark ready', confirm: 'Eligible teams are entered and the round can then be started. Content stays hidden from participants until you start.' },
+  start: { tip: "Start this round now for every team", label: 'Start round', confirm: 'The timer starts for every entered team immediately and problems become visible.' },
+  pause: { tip: "Stop the clock for every team. Nothing is lost.", label: 'Pause', confirm: 'All teams stop: no runs, submissions or saves until you resume. Remaining time is frozen.' },
+  resume: { tip: "Carry on from where the round was paused", label: 'Resume' },
+  end: { tip: "Finish this round now for every team and save the scores", label: 'End round now', confirm: 'Ends the round for every team now. Submissions already received are still evaluated and counted.', danger: true },
+  evaluate: { tip: "Optional: show that answers are still being checked", label: 'Mark evaluating' },
+  review: { tip: "Next step after the round ends: check the scores before making them final", label: 'Move to review' },
+  publish: { tip: "Make this round’s results final", label: 'Publish results', confirm: 'Marks this round’s results as final.' },
+  unpublish: { tip: "Reopen the results so you can correct them", label: 'Unpublish', confirm: 'Reopens this round’s results so you can correct them.', danger: true },
+  reopen_draft: { tip: "Go back to setting up this round", label: 'Back to draft' },
 };
 
 export default function RoundControl() {
@@ -100,13 +101,14 @@ export default function RoundControl() {
         </div>
         <div className="spacer" />
         <div className="row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          {hosted && r.startedAt && r.status !== 'published' && <button className="btn danger" onClick={reset} disabled={busy}><RotateCcw /> Reset round</button>}
-          {running && !hosted && <button className="btn" onClick={() => extend()} disabled={busy}><Clock /> +5 min</button>}
-          {actions.map((a: string) => (
-            <button key={a} className={`btn ${primary.includes(a) ? 'accent' : ACTION[a]?.danger ? 'danger' : ''}`} onClick={() => act(a)} disabled={busy}>
+          {hosted && r.startedAt && r.status !== 'published' && <button data-tip="Practice again: clears every answer and score of this round. Questions and teams stay." className="btn danger" onClick={reset} disabled={busy}><RotateCcw /> Reset round</button>}
+          {running && !hosted && <button data-tip="Give every team 5 more minutes" className="btn" onClick={() => extend()} disabled={busy}><Clock /> +5 min</button>}
+          {actions.filter((a) => a !== 'evaluate').map((a: string) => (
+            <button key={a} data-tip={ACTION[a]?.tip} className={`btn ${primary.includes(a) ? 'accent' : ACTION[a]?.danger ? 'danger' : ''}`} onClick={() => act(a)} disabled={busy}>
               {a === 'start' || a === 'resume' ? <Play /> : a === 'pause' ? <Pause /> : a === 'end' ? <Square /> : null} {ACTION[a]?.label ?? a}
             </button>
           ))}
+          {actions.includes('evaluate') && <MoreMenu><button className="btn" data-tip={ACTION.evaluate!.tip} onClick={() => act('evaluate')} disabled={busy}>{ACTION.evaluate!.label}</button></MoreMenu>}
         </div>
       </div>
 
@@ -119,10 +121,12 @@ export default function RoundControl() {
 
       {r.kind === 'code' && <CodeConfig r={r} onSaved={reload} />}
       {hosted && running && <LiveHost r={r} onEnded={reload} />}
-      {r.kind === 'quiz' && !(hosted && running) && <QuizConfig r={r} onSaved={reload} />}
+      {r.kind === 'quiz' && !(hosted && running) && !r.config.confirmed && <QuizConfig r={r} onSaved={reload} />}
       {r.kind === 'quiz' && !(hosted && running) && <QuizMonitor r={r} />}
       {/* Hidden while hosting: it lists the answers, and this screen may be on a projector. */}
       {r.kind === 'quiz' && !(hosted && running) && <QuestionBank r={r} />}
+      {/* Once confirmed, the settings are out of the way but one click from being changed. */}
+      {r.kind === 'quiz' && !(hosted && running) && r.config.confirmed && <Fold title="Round settings" note="Confirmed · format and the text teams read"><QuizConfig r={r} onSaved={reload} /></Fold>}
       {paper && <PaperMarks r={r} onChanged={reload} />}
 
       {problems.data && (
@@ -139,7 +143,7 @@ export default function RoundControl() {
                   <td className="num mono">{Number(p.max_score)}</td>
                   <td className="num mono">{p.tests}</td>
                   <td className="num mono">{p.hidden_tests}</td>
-                  <td className="right"><Link className="btn sm" to={`/admin/problems/${p.id}`}>View</Link></td>
+                  <td className="right"><Link data-tip="See this problem, its tests and its solution" className="btn sm" to={`/admin/problems/${p.id}`}>View</Link></td>
                 </tr>
               ))}
             </tbody>
@@ -147,8 +151,7 @@ export default function RoundControl() {
         </section>
       )}
 
-      {!paper && <section className="panel">
-        <div className="panel-head"><h2>Entered teams</h2><span className="xs muted">{r.entries.length} teams</span></div>
+      {!paper && <Fold key={String(running && !hosted)} title="Entered teams" note={`${r.entries.length} teams`} open={running && !hosted}>
         {r.entries.length === 0 ? (
           <p className="empty">Teams are entered automatically when you mark the round ready.</p>
         ) : (
@@ -162,13 +165,13 @@ export default function RoundControl() {
                   <td className="mono small">{time(e.startedAt)}</td>
                   <td className="mono small">{time(e.submittedAt)}</td>
                   <td className="num mono">{e.extraSec ? `+${clock(e.extraSec)}` : ''}</td>
-                  <td className="right">{(r.status === 'live' || r.status === 'paused') && <button className="btn sm" onClick={() => extend(e.teamId, e.name)}>+2 min</button>}</td>
+                  <td className="right">{(r.status === 'live' || r.status === 'paused') && <button data-tip="Give only this team 2 more minutes" className="btn sm" onClick={() => extend(e.teamId, e.name)}>+2 min</button>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
-      </section>}
+      </Fold>}
     </div>
   );
 }
@@ -203,9 +206,9 @@ function CodeConfig({ r, onSaved }: { r: any; onSaved: () => void }) {
         {r.config.confirmed ? <span className="status ok">Confirmed</span> : <span className="status warn">Not confirmed</span>}
         {locked && <span className="xs muted">Locked while the round runs · {c.languages.map((l: string) => LANG_LABEL[l]).join(', ')} · {c.scoringPolicy} submission counts · {c.maxSubmissionsPerProblem} submits per problem</span>}
         <div className="spacer" />
-        {locked && <button className="btn sm ghost" onClick={() => setOpen((o) => !o)} aria-expanded={open}>{open ? 'Hide' : 'Show'}</button>}
-        {!locked && <button className="btn" onClick={() => save(false)}>Save draft</button>}
-        {open && <button className="btn primary" onClick={() => save(true)}>{locked ? 'Save briefing' : 'Save and confirm'}</button>}
+        {locked && <button data-tip="Show or hide the round settings" className="btn sm ghost" onClick={() => setOpen((o) => !o)} aria-expanded={open}>{open ? 'Hide' : 'Show'}</button>}
+        {!locked && <button data-tip="Save your changes but do not allow the round to start yet" className="btn" onClick={() => save(false)}>Save draft</button>}
+        {open && <button data-tip={locked ? 'Save the text teams read' : 'Save, and allow this round to be started'} className="btn primary" onClick={() => save(true)}>{locked ? 'Save briefing' : 'Save and confirm'}</button>}
       </div>
       {open && <div className="panel-body config-grid">
         <fieldset disabled={locked} className="config-col">

@@ -79,7 +79,7 @@ async function closeIfAllAnswered(ctx: Ctx, round: Round, questionId: string) {
     update quiz_live l set phase = 'reveal', step = step + 1, updated_at = now()
     where l.round_id = ${round.id} and l.phase = 'question' and l.question_id = ${questionId}
       and not exists (
-        select 1 from round_entries e where e.round_id = l.round_id and e.status = 'started'
+        select 1 from round_entries e join teams t on t.id = e.team_id and t.status = 'verified' where e.round_id = l.round_id and e.status = 'started'
           and not exists (select 1 from quiz_answers a where a.round_id = l.round_id and a.team_id = e.team_id and a.question_id = l.question_id))
     returning l.round_id`;
   if (closed.length) await ctx.bus.publish(ctx.sql, 'quiz');
@@ -188,6 +188,8 @@ interface Standing {
   teamId: string;
   code: string;
   name: string;
+  /** From answers alone; `score` adds the admin's manual changes. */
+  earned: number;
   score: number;
   correct: number;
   timeTakenMs: number;
@@ -200,12 +202,26 @@ function rankAll(teams: readonly any[], questions: any[], answers: ReturnType<ty
   const keys = questions.map(keyOf);
   const rows = teams.map((t) => {
     const m = markLive(keys, answers.get(t.id) ?? new Map());
-    return { teamId: t.id as string, code: t.code as string, name: t.name as string, score: m.score, correct: m.correct, timeTakenMs: m.timeTakenMs, rank: 0, moved: 0 };
+    return { teamId: t.id as string, code: t.code as string, name: t.name as string, earned: m.score, score: Math.round((m.score + (t.adjustment ?? 0)) * 100) / 100, correct: m.correct, timeTakenMs: m.timeTakenMs, rank: 0, moved: 0 };
   });
   rows.sort((a, b) => b.score - a.score || a.code.localeCompare(b.code));
   // Equal scores share a place.
   rows.forEach((r, i) => (r.rank = i > 0 && rows[i - 1]!.score === r.score ? rows[i - 1]!.rank : i + 1));
   return rows;
+}
+
+const entered = (db: Db, round: Round) => db`
+  select t.id, t.code, t.name, e.status,
+    coalesce((select sum(a.points) from score_adjustments a where a.round_id = e.round_id and a.team_id = t.id and a.voided_at is null), 0)::float8 adjustment
+  from round_entries e join teams t on t.id = e.team_id
+  where e.round_id = ${round.id} and e.status <> 'disqualified' and t.status = 'verified' order by t.code`;
+
+/** Standings from the questions that have closed. */
+export async function liveStandings(db: Db, round: Round) {
+  const [live] = await db`select phase, question_index from quiz_live where round_id = ${round.id}`;
+  const closed = live ? live.question_index + (live.phase === 'question' ? 0 : 1) : 0;
+  const rows = await db`select * from quiz_answers where round_id = ${round.id}`;
+  return rankAll(await entered(db, round), (await activeQuestions(db, round)).slice(0, closed), answersByTeam(rows));
 }
 
 async function liveState(ctx: Ctx, round: Round, teamId: string | null) {
@@ -214,9 +230,7 @@ async function liveState(ctx: Ctx, round: Round, teamId: string | null) {
   if (!live) throw notFound('The quiz has not started');
   const questions = await activeQuestions(db, round);
   const rows = await db`select * from quiz_answers where round_id = ${round.id}`;
-  const teams = await db`
-    select t.id, t.code, t.name, e.status from round_entries e join teams t on t.id = e.team_id
-    where e.round_id = ${round.id} and e.status <> 'disqualified' order by t.code`;
+  const teams = await entered(db, round);
   const phase = live.phase as 'question' | 'reveal' | 'leaderboard' | 'finished';
   const index: number = live.question_index;
   const q = questions[index]!;

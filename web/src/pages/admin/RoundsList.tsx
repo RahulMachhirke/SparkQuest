@@ -44,11 +44,11 @@ export default function RoundsList() {
                 <td><strong>{r.title}</strong>{!r.enabled && <span className="xs muted"> · switched off</span>}</td>
                 <td className="muted">{KIND[r.kind]}</td>
                 <td><RoundStatus status={r.status} /></td>
-                <td className="mono">{clock(r.durationSec)}</td>
+                <td className="mono">{r.quizMode === 'live' ? 'Hosted' : clock(r.durationSec)}</td>
                 <td className="num mono">{r.weight}</td>
                 <td className="right nowrap">
-                  {r.status === 'draft' && <button className="btn sm ghost" onClick={() => toggle(r)}>{r.enabled ? 'Switch off' : 'Switch on'}</button>}{' '}
-                  <Link className="btn sm" to={`/admin/rounds/${r.key}`}>Open</Link>
+                  {r.status === 'draft' && <button data-tip={r.enabled ? 'Hide this round from teams. Nothing is deleted.' : 'Show this round to teams'} className="btn sm ghost" onClick={() => toggle(r)}>{r.enabled ? 'Switch off' : 'Switch on'}</button>}{' '}
+                  <Link data-tip={`Open ${r.title} to set it up, start it or end it`} className="btn sm" to={`/admin/rounds/${r.key}`}>Open</Link>
                 </td>
               </tr>
             ))}

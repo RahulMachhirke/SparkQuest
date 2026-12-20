@@ -1,4 +1,4 @@
-export function LeaderboardTable({ lb, staff, filter = '', onAdjust }: { lb: any; staff?: boolean; filter?: string; onAdjust?: (row: any) => void }) {
+export function LeaderboardTable({ lb, staff, filter = '' }: { lb: any; staff?: boolean; filter?: string }) {
   if (!lb.rows.length) return <p className="empty">No teams have scores yet.</p>;
   const rounds = lb.rounds as any[];
   const q = filter.trim().toLowerCase();
@@ -15,7 +15,6 @@ export function LeaderboardTable({ lb, staff, filter = '', onAdjust }: { lb: any
             ))}
             {staff && <th className="num" title="Organiser adjustments">Adj.</th>}
             <th className="num">Total</th>
-            {onAdjust && <th />}
           </tr>
         </thead>
         <tbody>
@@ -35,12 +34,11 @@ export function LeaderboardTable({ lb, staff, filter = '', onAdjust }: { lb: any
               ))}
               {staff && <td className="num mono">{Number(r.adjustments) ? (Number(r.adjustments) > 0 ? `+${r.adjustments}` : r.adjustments) : <span className="faint">—</span>}</td>}
               <td className="num mono"><strong>{r.total}</strong></td>
-              {onAdjust && <td className="right"><button className="btn sm" onClick={() => onAdjust(r)}>Adjust</button></td>}
             </tr>
           ))}
         </tbody>
       </table>
-      {staff && <p className="xs muted" style={{ padding: '8px 12px' }}>* Round not yet published, or evaluation pending. Participants only see published rounds.</p>}
+      {staff && <p className="xs muted" style={{ padding: '8px 12px' }}>* Round not yet published, or evaluation pending. Teams never see this combined table.</p>}
     </div>
   );
 }

@@ -37,7 +37,7 @@ export default function Submissions() {
         <section className="kpis">
           <div><span className="xs muted">Queued</span><strong className="num">{q.pending}</strong></div>
           <div><span className="xs muted">Evaluating</span><strong className="num">{q.processing}</strong></div>
-          <div><span className="xs muted">Failed (infrastructure)</span><strong className={`num ${q.failed ? 'err-text' : ''}`}>{q.failed}</strong>{staff && q.failed > 0 && <button className="btn sm" onClick={requeueFailed}><RefreshCw /> Requeue failed</button>}</div>
+          <div><span className="xs muted">Failed (infrastructure)</span><strong className={`num ${q.failed ? 'err-text' : ''}`}>{q.failed}</strong>{staff && q.failed > 0 && <button data-tip="Judge all failed submissions again" className="btn sm" onClick={requeueFailed}><RefreshCw /> Requeue failed</button>}</div>
           <div><span className="xs muted">Judge0</span><strong>{q.judge.ok ? 'Healthy' : 'Unavailable'}</strong><span className="xs muted">{q.judge.mode}{q.judge.error ? ` · ${q.judge.error}` : ''}</span></div>
         </section>
       )}
@@ -131,7 +131,7 @@ function SubmissionDrawer({ id, onClose, onChanged, staff }: { id: string; onClo
           {s && <p className="xs muted">{s.kind} · {LANG_LABEL[s.language]} · v{s.problemVersion} · {time(s.submittedAt)} by {s.author ?? 'system'} · <span className="mono">{s.sourceSha256.slice(0, 12)}</span></p>}
         </div>
         <span className="spacer" />
-        <button className="btn ghost icon" onClick={onClose} aria-label="Close"><X /></button>
+        <button data-tip="Close these details" className="btn ghost icon" onClick={onClose} aria-label="Close"><X /></button>
       </div>
       {loading && !s ? <Loading /> : s && (
         <div className="drawer-body stack">
@@ -142,9 +142,9 @@ function SubmissionDrawer({ id, onClose, onChanged, staff }: { id: string; onClo
           </div>
           {staff && (
             <div className="row">
-              <button className="btn sm" onClick={requeue} disabled={s.status === 'invalidated'}>Requeue</button>
-              {s.kind === 'submit' && <button className="btn sm" onClick={manual}>Manual score</button>}
-              <button className="btn sm danger" onClick={invalidate} disabled={s.status === 'invalidated'}>Invalidate</button>
+              <button data-tip="Judge this code again" className="btn sm" onClick={requeue} disabled={s.status === 'invalidated'}>Requeue</button>
+              {s.kind === 'submit' && <button data-tip="Give this submission a score yourself" className="btn sm" onClick={manual}>Manual score</button>}
+              <button data-tip="Stop this submission from counting" className="btn sm danger" onClick={invalidate} disabled={s.status === 'invalidated'}>Invalidate</button>
             </div>
           )}
           {s.invalidatedReason && <Banner kind="warn">Invalidated: {s.invalidatedReason}</Banner>}

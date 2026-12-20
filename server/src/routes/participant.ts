@@ -5,13 +5,13 @@ import { actorOf, parse, requireTeam, requireUser } from '../app.js';
 import { badRequest, forbidden } from '../lib/errors.js';
 import { getCompetition } from '../services/competition.js';
 import { getEntry, listRounds, requireParticipantAccess, roundPublicView, tickRounds } from '../services/rounds.js';
-import { answerLive } from '../services/live-quiz.js';
+import { answerLive, tickLive } from '../services/live-quiz.js';
 import { answerRapid, getQuizForTeam, saveAnswer, submitQuiz } from '../services/quiz.js';
 import { participantProblems } from '../services/content.js';
 import { createSubmission, listTeamSubmissions, participantSubmission, saveDraft } from '../services/submissions.js';
 import { digitalDraw, participantBlindView } from '../services/blind.js';
 import { participantRelayView, saveRelayCode, setRelayLanguage, takeLease, tickRelay } from '../services/relay.js';
-import { buildLeaderboard } from '../services/scores.js';
+import { publicBoard } from '../services/round-board.js';
 import { isLanguageKey } from '../domain/languages.js';
 
 const uuid = z.uuid();
@@ -170,10 +170,10 @@ export async function participantRoutes(api: FastifyInstance, ctx: Ctx) {
   // --- Leaderboard ------------------------------------------------------------
   api.get('/leaderboard', async (req) => {
     const u = requireUser(req);
-    if (u.role !== 'participant') return buildLeaderboard(ctx.sql, 'staff', ctx.clock.now());
+    await tickLive(ctx);
     const comp = await getCompetition(ctx.sql);
-    if (comp.config.leaderboard.participantVisibility === 'hidden') throw forbidden('The leaderboard is hidden until organisers publish results');
-    return buildLeaderboard(ctx.sql, 'participant', ctx.clock.now());
+    if (u.role === 'participant' && comp.config.leaderboard.participantVisibility === 'hidden') throw forbidden('The leaderboard is hidden until organisers publish results');
+    return publicBoard(ctx.sql, ctx.clock.now());
   });
 
   void badRequest;

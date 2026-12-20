@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import type { Ctx } from '../context.js';
-import type { Db } from '../lib/db.js';
+import type { Db, Tx } from '../lib/db.js';
 import { audit, type Actor } from '../lib/audit.js';
 import { generatePassword, hashPassword } from '../lib/crypto.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { getCompetition } from './competition.js';
+import { enterReadyRounds } from './rounds.js';
 
 const phone = z.string().trim().regex(/^[+0-9 ()-]{7,20}$/, 'Enter a valid phone number');
 export const registrationSchema = z.object({
@@ -112,7 +113,7 @@ export async function listTeams(db: Db) {
   }));
 }
 
-export async function updateTeam(ctx: Ctx, actor: Actor, id: string, patch: { name?: string; college?: string; feePaid?: boolean; paymentRef?: string | null; notes?: string | null; isHostCollege?: boolean; status?: 'registered' | 'verified' | 'rejected' | 'withdrawn' }) {
+export async function updateTeam(ctx: Ctx, actor: Actor, id: string, patch: { name?: string; college?: string; feePaid?: boolean; paymentRef?: string | null; notes?: string | null; isHostCollege?: boolean; status?: 'registered' | 'verified' | 'rejected' | 'withdrawn'; members?: { id?: string; name: string }[] }) {
   return ctx.sql.begin(async (tx) => {
     const [t] = await tx`select * from teams where id = ${id} for update`;
     if (!t) throw notFound('Team not found');
@@ -126,6 +127,11 @@ export async function updateTeam(ctx: Ctx, actor: Actor, id: string, patch: { na
       is_host_college: patch.isHostCollege ?? t.is_host_college,
       status: patch.status ?? t.status,
     };
+    if (next.name.toLowerCase() !== t.name.toLowerCase()) {
+      const [dupe] = await tx`select 1 from teams where lower(name) = lower(${next.name}) and id <> ${id} and status <> 'rejected'`;
+      if (dupe) throw conflict('A team with this name is already registered');
+    }
+    if (patch.members) await replaceMembers(tx, { id, code: t.code }, patch.members, cfg.teamSize);
     const fee = next.is_host_college === t.is_host_college ? t.fee_amount : next.is_host_college ? cfg.fees.host : cfg.fees.external;
     if (next.status === 'verified' && t.status !== 'verified') {
       const [{ n }] = await tx`select count(*)::int n from users where team_id = ${id} and active and not team_login`;
@@ -141,10 +147,35 @@ export async function updateTeam(ctx: Ctx, actor: Actor, id: string, patch: { na
     if (next.status !== 'verified' && t.status === 'verified') {
       await tx`update sessions set revoked_at = now() where revoked_at is null and user_id in (select id from users where team_id = ${id})`;
     }
-    await audit(tx, actor, 'team.update', 'team', id, { before: { name: t.name, status: t.status, fee_paid: t.fee_paid }, patch });
+    if (next.status === 'verified' && t.status !== 'verified') await enterReadyRounds(tx, id);
+    await audit(tx, actor, 'team.update', 'team', id, { before: { name: t.name, college: t.college, status: t.status, fee_paid: t.fee_paid }, patch });
     await ctx.bus.publish(tx, 'staff');
     await ctx.bus.publish(tx, `team:${id}`);
+    if (next.name !== t.name || next.college !== t.college || next.status !== t.status) {
+      for (const topic of ['round', 'quiz', 'leaderboard']) await ctx.bus.publish(tx, topic);
+    }
   });
+}
+
+/** The full member list as the admin sees it: rename, add, and take out whoever is not on it. */
+async function replaceMembers(tx: Tx, team: { id: string; code: string }, list: { id?: string; name: string }[], size: { min: number; max: number }) {
+  if (list.length < size.min || list.length > size.max) throw badRequest(`Teams must have ${size.min}–${size.max} members`);
+  const current = await tx`select id, member_index, is_leader, active from users where team_id = ${team.id} and not team_login order by member_index`;
+  const keep = list.filter((m) => m.id).map((m) => m.id!);
+  if (new Set(keep).size !== keep.length || keep.some((k) => !current.some((u) => u.id === k && u.active))) throw conflict('The members changed since you opened this. Close it and try again.');
+  for (const u of current) if (u.active && !keep.includes(u.id)) await tx`update users set active = false, is_leader = false where id = ${u.id}`;
+  let index = Math.max(0, ...current.map((u) => u.member_index ?? 0));
+  for (const m of list) {
+    if (m.id) await tx`update users set display_name = ${m.name} where id = ${m.id}`;
+    else {
+      index++;
+      await tx`insert into users (username, display_name, role, team_id, member_index) values (${`${teamLoginUsername(team.code)}-${index}`}, ${m.name}, 'participant', ${team.id}, ${index})`;
+    }
+  }
+  // If the leader was taken out, the first member leads.
+  await tx`
+    update users set is_leader = true where id = (select id from users where team_id = ${team.id} and active and not team_login order by member_index limit 1)
+      and not exists (select 1 from users where team_id = ${team.id} and active and is_leader and not team_login)`;
 }
 
 export async function updateMember(ctx: Ctx, actor: Actor, teamId: string, userId: string, patch: { name?: string; email?: string | null; phone?: string | null; active?: boolean }) {

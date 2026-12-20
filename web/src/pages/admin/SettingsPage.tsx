@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, errorMessage } from '../../lib/api';
 import { useResource } from '../../lib/live';
 import { Banner, ErrorState, Loading, useToast } from '../../components/ui';
+import { Fold } from '../../components/Tips';
 import { dateTime } from '../../lib/format';
 
 /** Competition-wide settings. Every field starts from the proposal defaults and must be confirmed by an organiser. */
@@ -65,8 +66,8 @@ export default function SettingsPage() {
         </div>
         <span className="spacer" />
         <div className="row">
-          <button className="btn" onClick={save} disabled={!dirty}>Save</button>
-          <button className="btn primary" onClick={confirmCfg} disabled={dirty || !!data.confirmedAt}>Confirm settings</button>
+          <button data-tip={dirty ? 'Save your changes' : 'Nothing to save yet'} className="btn" onClick={save} disabled={!dirty}>Save</button>
+          <button data-tip={data.confirmedAt && !dirty ? 'Already confirmed' : dirty ? 'Save your changes first' : 'Approve these settings. Rounds cannot start until you do.'} className="btn primary" onClick={confirmCfg} disabled={dirty || !!data.confirmedAt}>Confirm settings</button>
         </div>
       </div>
       {data.confirmedAt ? <Banner kind="ok">Confirmed {dateTime(data.confirmedAt)}. Saving any change clears the confirmation.</Banner> : <Banner kind="warn">Not confirmed. Review every section, save, then confirm.</Banner>}
@@ -81,8 +82,7 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      <section className="panel">
-        <div className="panel-head"><h2>Registration</h2></div>
+      <Fold title="Registration" note="Capacity, team size and fees">
         <div className="panel-body config-grid">
           <label className="check"><input type="checkbox" checked={c.registrationOpen} onChange={(e) => set('registrationOpen', e.target.checked)} /> Registration open</label>
           <span />
@@ -94,10 +94,9 @@ export default function SettingsPage() {
           {num('fees.host', 'Fee, host college (₹)')}
           {num('fees.external', 'Fee, other colleges (₹)')}
         </div>
-      </section>
+      </Fold>
 
-      <section className="panel">
-        <div className="panel-head"><h2>Prizes</h2></div>
+      <Fold title="Prizes" note="Prize money for each place">
         <div className="panel-body config-grid">
           {c.prizes.map((p: any, i: number) => (
             <div className="field" key={p.place}>
@@ -106,10 +105,9 @@ export default function SettingsPage() {
             </div>
           ))}
         </div>
-      </section>
+      </Fold>
 
-      <section className="panel">
-        <div className="panel-head"><h2>Progression and leaderboard</h2></div>
+      <Fold title="Progression and leaderboard" note="Who advances and what teams see">
         <div className="panel-body config-grid">
           <div className="field">
             <label htmlFor="qm">Progression</label>
@@ -123,13 +121,13 @@ export default function SettingsPage() {
           <div className="field">
             <label htmlFor="pv">Participant leaderboard</label>
             <select id="pv" className="select" value={c.leaderboard.participantVisibility} onChange={(e) => set('leaderboard.participantVisibility', e.target.value)}>
-              <option value="published_rounds">Show published rounds</option>
+              <option value="published_rounds">Show the current round</option>
               <option value="hidden">Hidden</option>
             </select>
           </div>
           <label className="check"><input type="checkbox" checked={c.leaderboard.spectatorEnabled} onChange={(e) => set('leaderboard.spectatorEnabled', e.target.checked)} /> Public projector view</label>
         </div>
-      </section>
+      </Fold>
     </div>
   );
 }

@@ -55,8 +55,8 @@ export default function ProblemDetail() {
         <section className="panel">
           <div className="panel-head">
             <div className="seg" role="tablist">
-              <button role="tab" aria-selected={tab === 'starter'} onClick={() => setTab('starter')}>Buggy starter</button>
-              <button role="tab" aria-selected={tab === 'reference'} onClick={() => setTab('reference')}>Reference</button>
+              <button data-tip="The broken code teams start with" role="tab" aria-selected={tab === 'starter'} onClick={() => setTab('starter')}>Buggy starter</button>
+              <button data-tip="The correct solution. Teams never see it." role="tab" aria-selected={tab === 'reference'} onClick={() => setTab('reference')}>Reference</button>
             </div>
             <span className="spacer" />
             <select className="select sm" style={{ width: 120 }} value={lang} onChange={(e) => setLang(e.target.value)} aria-label="Language">
@@ -72,7 +72,7 @@ export default function ProblemDetail() {
           <h2>Reference validation</h2>
           <span className="xs muted">Runs the reference solution through the configured judge against every test.</span>
           <span className="spacer" />
-          <button className="btn primary" onClick={validate} disabled={validating}>{validating ? 'Validating…' : `Validate ${LANG_LABEL[lang] ?? lang}`}</button>
+          <button data-tip="Run the correct solution against every test to check the problem works" className="btn primary" onClick={validate} disabled={validating}>{validating ? 'Validating…' : `Validate ${LANG_LABEL[lang] ?? lang}`}</button>
         </div>
         {validation && (
           <div className="panel-body stack">

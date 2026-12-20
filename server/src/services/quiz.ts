@@ -311,7 +311,7 @@ export async function rapidProgress(ctx: Ctx, key: string) {
       r.score, r.correct_count, r.time_taken_ms, r.max_streak, r.finalised_reason
     from round_entries e join teams t on t.id = e.team_id
     left join quiz_results r on r.round_id = e.round_id and r.team_id = e.team_id
-    where e.round_id = ${round.id} order by t.code`;
+    where e.round_id = ${round.id} and t.status = 'verified' order by t.code`;
   const now = ctx.clock.now().getTime();
   const teams = [];
   for (const r of rows) {

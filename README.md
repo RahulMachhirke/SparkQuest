@@ -178,6 +178,17 @@ from **Admin → Teams**.
 7. To play a practice game again, select **Reset round**. It clears the round's answers and scores and
    keeps the questions and teams. Published results must be unpublished first.
 
+### Leaderboards
+
+- A team verified after **Mark ready** still joins any round that has not started. A team set to
+  **Withdrawn** or **Rejected** is signed out and leaves the rounds and leaderboards; its scores are kept.
+  **Edit** on the Teams page corrects the name, college and members.
+- Teams see one round at a time, live, under **Leaderboard**. When the next round starts, its board
+  takes over: scores start at 0 and teams keep last round's order until they score.
+- **Admin → Leaderboard** has a table per round and a **Combined** table that only admins can open.
+- **Edit score** in a round's table adds, subtracts or replaces points. A reason is required, every
+  change is logged, and it can be undone.
+
 ## Try Round 2 (Bug Hunt)
 
 1. Sign in as `admin`. Go to **Settings** and select **Confirm settings**.

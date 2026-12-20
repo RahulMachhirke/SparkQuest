@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { useResource } from '../../lib/live';
 import { Banner, Countdown, ErrorState, Loading, RoundStatus } from '../../components/ui';
+import { Fold } from '../../components/Tips';
 import { ago, clock } from '../../lib/format';
 
 export default function Overview() {
@@ -22,8 +23,6 @@ export default function Overview() {
       <section className="kpis">
         <div><span className="xs muted">Verified teams</span><strong className="num">{data.teams.verified}</strong><span className="xs muted">{data.teams.pending} awaiting verification · capacity {data.capacity}</span></div>
         <div><span className="xs muted">Teams online</span><strong className="num">{data.onlineTeams}</strong><span className="xs muted">active in the last 3 minutes</span></div>
-        <div><span className="xs muted">Evaluation queue</span><strong className="num">{q.pending + q.processing}</strong><span className="xs muted">{q.processing} running · {q.failed} failed{q.oldest_open ? ` · oldest ${ago(q.oldest_open)}` : ''}</span></div>
-        <div><span className="xs muted">Judge0</span><strong className={data.judge.ok ? '' : 'err-text'}>{data.judge.ok ? 'Healthy' : 'Unavailable'}</strong><span className="xs muted">{data.judge.mode}{data.judge.latencyMs != null ? ` · ${data.judge.latencyMs} ms` : ''}</span></div>
       </section>
 
       <section className="panel">
@@ -35,16 +34,23 @@ export default function Overview() {
               <tr key={r.key}>
                 <td><strong>{r.title}</strong> <span className="xs muted mono">{r.key}</span></td>
                 <td><RoundStatus status={r.status} /></td>
-                <td className="mono">{r.status === 'live' || r.status === 'paused' ? <Countdown compact status={r.status} endsAt={r.endsAt} remainingSec={r.remainingSec} /> : clock(r.durationSec)}</td>
+                <td className="mono">{r.status === 'live' || r.status === 'paused' ? <Countdown compact status={r.status} endsAt={r.endsAt} remainingSec={r.remainingSec} /> : r.quizMode === 'live' ? 'Hosted' : clock(r.durationSec)}</td>
                 <td className="num">{r.entered}</td>
                 <td className="num">{r.submitted}</td>
                 <td>{r.confirmed ? <span className="status ok">Confirmed</span> : <span className="status warn">Needs review</span>}</td>
-                <td className="right"><Link className="btn sm" to={`/admin/rounds/${r.key}`}>Manage</Link></td>
+                <td className="right"><Link data-tip={`Open ${r.title} to set it up, start it or end it`} className="btn sm" to={`/admin/rounds/${r.key}`}>Manage</Link></td>
               </tr>
             ))}
           </tbody>
         </table>
       </section>
+
+      <Fold key={String(q.failed > 0)} title="System status" note={`Judge ${data.judge.ok ? 'healthy' : 'unavailable'} · ${q.pending + q.processing} in queue${q.failed ? ` · ${q.failed} failed` : ''}`} open={q.failed > 0}>
+        <div className="kpis in-panel">
+        <div><span className="xs muted">Evaluation queue</span><strong className="num">{q.pending + q.processing}</strong><span className="xs muted">{q.processing} running · {q.failed} failed{q.oldest_open ? ` · oldest ${ago(q.oldest_open)}` : ''}</span></div>
+        <div><span className="xs muted">Judge0</span><strong className={data.judge.ok ? '' : 'err-text'}>{data.judge.ok ? 'Healthy' : 'Unavailable'}</strong><span className="xs muted">{data.judge.mode}{data.judge.latencyMs != null ? ` · ${data.judge.latencyMs} ms` : ''}</span></div>
+        </div>
+      </Fold>
     </div>
   );
 }

@@ -100,8 +100,8 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           onClose={() => close(false)}
           footer={
             <>
-              <button className="btn" onClick={() => close(false)}>Cancel</button>
-              <button className={`btn ${state.danger ? 'danger solid' : 'primary'}`} disabled={blocked} onClick={() => close(true)}>{state.confirm}</button>
+              <button data-tip="Close this box without doing anything" className="btn" onClick={() => close(false)}>Cancel</button>
+              <button data-tip={state.danger ? `${state.confirm}. Read the text above first.` : `Yes: ${state.confirm}`} className={`btn ${state.danger ? 'danger solid' : 'primary'}`} disabled={blocked} onClick={() => close(true)}>{state.confirm}</button>
             </>
           }
         >
@@ -141,7 +141,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
       <div>
         <h2>Couldn’t load this</h2>
         <p>{errorMessage(error)}</p>
-        {onRetry && <button className="btn" style={{ marginTop: 12 }} onClick={onRetry}>Try again</button>}
+        {onRetry && <button data-tip="Load this again" className="btn" style={{ marginTop: 12 }} onClick={onRetry}>Try again</button>}
       </div>
     </div>
   );

@@ -9,7 +9,9 @@ let ids: Record<string, string>;
 
 const row = async (c: Client, code: string, admin = true) => {
   const lb = await c.get(admin ? '/api/admin/leaderboard' : '/api/leaderboard');
-  return lb.body.rows.find((r: any) => r.code === code);
+  const found = lb.body.rows.find((r: any) => r.code === code);
+  // Teams get one round's board; give it the shape of the combined one.
+  return admin || !found ? found : { roundScores: { [lb.body.round.key]: found.score } };
 };
 
 beforeAll(async () => {

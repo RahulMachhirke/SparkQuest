@@ -5,6 +5,7 @@ import { badRequest, notFound } from '../lib/errors.js';
 import { aggregateEvaluations, problemScore, round2, type ScoredSubmission } from '../domain/scoring.js';
 import { rankTeams, tiesAffectingPlaces, type RankRow } from '../domain/ranking.js';
 import { getCompetition } from './competition.js';
+import { currentBoard, roundRows } from './round-board.js';
 import { getRound, listRounds, mapRound, type Round } from './rounds.js';
 
 interface Component {
@@ -158,21 +159,15 @@ export interface Leaderboard {
   frozen: boolean;
   frozenAt: string | null;
   finalPublished: boolean;
-  view: 'staff' | 'participant' | 'public';
 }
 
 /**
- * Build the leaderboard from stored records.
- *  staff:        every round, live values
- *  participant / public: only published rounds; frozen snapshot while frozen
+ * The combined leaderboard: every round, live values. For admins only (and the final results once
+ * published). Teams see one round at a time: round-board.ts.
  */
-export async function buildLeaderboard(db: Db, view: 'staff' | 'participant' | 'public', now = new Date()): Promise<Leaderboard> {
+export async function buildLeaderboard(db: Db, now = new Date()): Promise<Leaderboard> {
   const comp = await getCompetition(db);
-  if (view !== 'staff' && comp.leaderboardFrozenAt && comp.leaderboardSnapshot) {
-    return { ...comp.leaderboardSnapshot, view, frozen: true, frozenAt: comp.leaderboardFrozenAt.toISOString() };
-  }
   const rounds = (await listRounds(db)).filter((r) => r.enabled);
-  const visible = rounds.filter((r) => view === 'staff' || r.status === 'published');
   const teams = await db`
     select t.id, t.code, t.name, t.college, t.qualification, t.advanced from teams t
     where t.status = 'verified'
@@ -184,7 +179,7 @@ export async function buildLeaderboard(db: Db, view: 'staff' | 'participant' | '
   const adjRows = await db`
     select a.team_id, r.key, sum(a.points)::float8 pts from score_adjustments a join rounds r on r.id = a.round_id
     where a.voided_at is null group by a.team_id, r.key`;
-  const visibleKeys = new Set(visible.map((r) => r.key));
+  const visibleKeys = new Set(rounds.map((r) => r.key));
   const scores = new Map<string, Record<string, number>>();
   const pend = new Map<string, Record<string, boolean>>();
   const adj = new Map<string, number>();
@@ -200,8 +195,8 @@ export async function buildLeaderboard(db: Db, view: 'staff' | 'participant' | '
     adj.set(a.team_id, round2((adj.get(a.team_id) ?? 0) + a.pts));
   }
   const weights: Record<string, number> = {};
-  for (const r of visible) if (r.key !== 'tiebreak') weights[r.key] = r.config.weight;
-  const tbRound = visible.find((r) => r.key === 'tiebreak');
+  for (const r of rounds) if (r.key !== 'tiebreak') weights[r.key] = r.config.weight;
+  const tbRound = rounds.find((r) => r.key === 'tiebreak');
   const tbAt = new Map<string, number>();
   if (tbRound) {
     const rows = await db`select team_id, max((detail->>'decisiveAt')::timestamptz) at from round_scores where round_id = ${tbRound.id} group by team_id`;
@@ -221,18 +216,17 @@ export async function buildLeaderboard(db: Db, view: 'staff' | 'participant' | '
   for (const r of rows) if (r.tieGroup !== null) tieGroups.set(r.tieGroup, [...(tieGroups.get(r.tieGroup) ?? []), r.teamId]);
   return {
     generatedAt: now.toISOString(),
-    rounds: rounds.map((r) => ({ key: r.key, title: r.title, status: r.status, weight: r.config.weight, included: r.key !== 'tiebreak', published: r.status === 'published' })).filter((r) => view === 'staff' || visibleKeys.has(r.key)),
+    rounds: rounds.map((r) => ({ key: r.key, title: r.title, status: r.status, weight: r.config.weight, included: r.key !== 'tiebreak', published: r.status === 'published' })),
     rows,
     ties: [...tieGroups.values()].map((ids) => ({ rank: rows.find((r) => r.teamId === ids[0])!.rank, teamIds: ids })),
     frozen: !!comp.leaderboardFrozenAt,
     frozenAt: comp.leaderboardFrozenAt?.toISOString() ?? null,
     finalPublished: !!comp.finalResultsPublishedAt,
-    view,
   };
 }
 
 export async function podiumTies(db: Db) {
-  const lb = await buildLeaderboard(db, 'staff');
+  const lb = await buildLeaderboard(db);
   const comp = await getCompetition(db);
   const places = comp.config.prizes.length;
   return tiesAffectingPlaces(lb.rows, places).map((g) => ({ rank: g[0]!.rank, teams: g.map((r) => ({ teamId: r.teamId, code: r.code, name: (r as LeaderboardRow).name, total: r.total })) }));
@@ -282,6 +276,18 @@ export async function addAdjustment(ctx: Ctx, actor: Actor, input: { roundKey: s
   });
 }
 
+/** Replace a team's score in one round: records the difference as a correction. */
+export async function setScore(ctx: Ctx, actor: Actor, input: { roundKey: string; teamId: string; score: number; reason: string }) {
+  const rounds = await listRounds(ctx.sql);
+  const round = rounds.find((r) => r.key === input.roundKey);
+  if (!round) throw notFound('Round not found');
+  const row = (await roundRows(ctx.sql, round, rounds)).find((r) => r.teamId === input.teamId);
+  if (!row) throw badRequest('This team is not in that round');
+  const points = round2(input.score - row.score);
+  if (points === 0) throw badRequest(`The score is already ${row.score}`);
+  return addAdjustment(ctx, actor, { roundKey: input.roundKey, teamId: input.teamId, points, kind: 'correction', reason: input.reason });
+}
+
 export async function voidAdjustment(ctx: Ctx, actor: Actor, id: string, reason: string) {
   if (!reason || reason.trim().length < 5) throw badRequest('A reason of at least 5 characters is required');
   return ctx.sql.begin(async (tx) => {
@@ -300,7 +306,7 @@ export async function setFreeze(ctx: Ctx, actor: Actor, frozen: boolean) {
     if (frozen) {
       // Snapshot what participants could see at the moment of freezing.
       await tx`update competition set leaderboard_frozen_at = null, leaderboard_snapshot = null where id = 1`;
-      const snap = await buildLeaderboard(tx, 'participant');
+      const snap = await currentBoard(tx);
       await tx`update competition set leaderboard_frozen_at = now(), leaderboard_snapshot = ${tx.json(snap as any)} where id = 1`;
     } else {
       await tx`update competition set leaderboard_frozen_at = null, leaderboard_snapshot = null where id = 1`;
@@ -338,7 +344,7 @@ export async function publishFinalResults(ctx: Ctx, actor: Actor, publish: boole
 export async function finalResults(db: Db) {
   const comp = await getCompetition(db);
   if (!comp.finalResultsPublishedAt) return null;
-  const lb = await buildLeaderboard(db, 'staff');
+  const lb = await buildLeaderboard(db);
   const prizes = comp.config.prizes;
   return {
     publishedAt: comp.finalResultsPublishedAt.toISOString(),
