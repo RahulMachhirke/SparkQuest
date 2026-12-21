@@ -19,6 +19,8 @@ import { TestClock } from './lib/clock.js';
 declare module 'fastify' {
   interface FastifyRequest {
     user: SessionUser | null;
+    /** Before any database work, so a busy database costs no team speed points. */
+    receivedAt: Date | null;
   }
 }
 
@@ -75,9 +77,11 @@ export async function buildApp(ctx: Ctx, opts: { serveStatic?: boolean } = {}): 
   });
 
   app.decorateRequest('user', null);
+  app.decorateRequest('receivedAt', null);
 
   app.addHook('onRequest', async (req) => {
     if (!req.url.startsWith('/api/')) return;
+    req.receivedAt = ctx.clock.now();
     req.user = await sessionFromToken(ctx, req.cookies?.[SESSION_COOKIE]);
     const unsafe = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
     if (unsafe) {

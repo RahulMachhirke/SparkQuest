@@ -84,7 +84,7 @@ export default function Teams() {
         <span className="spacer" />
         {staff && (
           <div className="row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-            <button data-tip="Add many teams at once from a spreadsheet" className="btn" onClick={() => setImporting(true)}><FileUp /> Import CSV</button>
+            <button data-tip="Add many teams at once from a spreadsheet" className="btn" onClick={() => setImporting(true)}><FileUp /> Import Excel</button>
             <button data-tip="Add one team by hand" className="btn primary" onClick={() => setAdding(true)}><Plus /> Add team</button>
           </div>
         )}
@@ -158,7 +158,7 @@ export default function Teams() {
 
       {adding && <AddTeamDialog onClose={() => setAdding(false)} onCreated={(id) => { setAdding(false); void reload(); void issue([id], false); }} onSaved={() => { setAdding(false); void reload(); }} />}
       {editing && <EditTeamDialog team={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void reload(); }} />}
-      {importing && <ImportDialog onClose={() => setImporting(false)} onDone={(ids, gen) => { setImporting(false); void reload(); if (gen && ids.length) void issue(ids, false); }} />}
+      {importing && <ImportDialog existing={teams.filter((t) => t.status !== 'rejected').map((t) => t.name)} onClose={() => setImporting(false)} onDone={(ids, gen) => { setImporting(false); void reload(); if (gen && ids.length) void issue(ids, false); }} />}
       {creds && <CredentialSlips creds={creds} onClose={() => setCreds(null)} />}
     </div>
   );
@@ -331,7 +331,8 @@ function toTeams(rows: string[][]) {
     paid: idx(['fee_paid', 'paid']),
     members: head.map((h, i) => (/^member_?\d|^member$|^participant_?\d/i.test(h.trim().replace(/\s+/g, '_')) ? i : -1)).filter((i) => i >= 0),
   };
-  return body.map((r) => ({
+  return body.map((r, i) => ({ r, row: i + 2 })).filter(({ r }) => r.some((x) => x.trim())).map(({ r, row }) => ({
+    row,
     teamName: (r[col.name] ?? '').trim(),
     college: (r[col.college] ?? '').trim(),
     isHostCollege: yes(r[col.host]),
@@ -342,18 +343,58 @@ function toTeams(rows: string[][]) {
   }));
 }
 
-function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (ids: string[], generate: boolean) => void }) {
+/** The same rules the server applies, shown before anything is added. */
+function rowProblems(teams: ReturnType<typeof toTeams>, existing: string[]) {
+  const seen = new Map(existing.map((n) => [n.toLowerCase(), 'already registered']));
+  return teams.map((t) => {
+    const p: string[] = [];
+    if (t.teamName.length < 2) p.push('team name is missing');
+    else if (t.teamName.length > 40) p.push('team name is over 40 characters');
+    const same = seen.get(t.teamName.toLowerCase());
+    if (t.teamName && same) p.push(`team name is ${same}`);
+    else seen.set(t.teamName.toLowerCase(), `the same as row ${t.row}`);
+    if (t.college.length < 2) p.push('college is missing');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t.contactEmail)) p.push('contact email is missing or wrong');
+    if (!/^[+0-9 ()-]{7,20}$/.test(t.contactPhone)) p.push('contact phone is missing or wrong');
+    if (t.members.length < 2 || t.members.length > 4) p.push(`${t.members.length} member${t.members.length === 1 ? '' : 's'} (2 to 4 needed)`);
+    if (t.members.some((m) => m.name.length < 2)) p.push('a member name is too short');
+    return p;
+  });
+}
+
+function ImportDialog({ existing, onClose, onDone }: { existing: string[]; onClose: () => void; onDone: (ids: string[], generate: boolean) => void }) {
   const [text, setText] = useState('');
   const [verify, setVerify] = useState(true);
   const [generate, setGenerate] = useState(true);
   const [results, setResults] = useState<Record<number, { ok: boolean; msg: string; id?: string }>>({});
   const [busy, setBusy] = useState(false);
-  const teams = useMemo(() => toTeams(parseCsv(text)), [text]);
+  const [sheet, setSheet] = useState<string[][] | null>(null);
+  const [fileName, setFileName] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  // Names registered before this import, so the teams it adds are not reported as repeats.
+  const [before] = useState(existing);
+  const teams = useMemo(() => toTeams(sheet ?? parseCsv(text)), [sheet, text]);
+  const problems = useMemo(() => rowProblems(teams, before), [teams, before]);
+  const wrong = problems.filter((p) => p.length).length;
   const finished = Object.keys(results).length === teams.length && teams.length > 0;
 
   const load = async (file: File | undefined) => {
-    if (file) setText(await file.text());
+    if (!file) return;
     setResults({});
+    setErr(null);
+    setText('');
+    setSheet(null);
+    setFileName(file.name);
+    try {
+      if (/\.csv$/i.test(file.name)) setText(await file.text());
+      else {
+        const { rows } = await api.post<{ rows: string[][] }>('/api/admin/teams/file', file);
+        setSheet(rows);
+        if (!toTeams(rows).length) setErr('No teams were found. The first row must hold the headings and the teams go below it.');
+      }
+    } catch (e) {
+      setErr(errorMessage(e));
+    }
   };
   const run = async () => {
     setBusy(true);
@@ -372,7 +413,7 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (ids: 
   const ids = Object.values(results).filter((r) => r.ok && r.id).map((r) => r.id!);
   return (
     <Dialog
-      title="Import teams from CSV"
+      title="Import teams from Excel"
       wide
       onClose={onClose}
       footer={
@@ -381,35 +422,38 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (ids: 
         ) : (
           <>
             <button data-tip="Close without adding anything" className="btn" onClick={onClose}>Cancel</button>
-            <button data-tip="Add every team listed below" className="btn primary" disabled={busy || teams.length === 0} onClick={run}>{busy ? 'Importing…' : `Import ${teams.length} team${teams.length === 1 ? '' : 's'}`}</button>
+            <button data-tip={wrong ? 'Correct the rows marked in red first' : 'Add every team listed below'} className="btn primary" disabled={busy || teams.length === 0 || wrong > 0} onClick={run}>{busy ? 'Importing…' : `Import ${teams.length} team${teams.length === 1 ? '' : 's'}`}</button>
           </>
         )
       }
     >
       <div className="stack" style={{ gap: 14 }}>
         <p className="small muted">
-          Export your registration sheet (Google Forms, Excel) as CSV. Columns: <span className="mono xs">team_name, college, host_college, contact_email, contact_phone, member1…member4, fee_paid</span>. Header names are matched loosely.
+          Use an Excel (.xlsx) or CSV file with one team per row. Headings in the first row: <span className="mono xs">team_name, college, host_college, contact_email, contact_phone, member1…member4, fee_paid</span>. This only adds teams; it never changes the ones you have.
         </p>
         <div className="row" style={{ flexWrap: 'wrap' }}>
-          <label data-tip="Pick the spreadsheet (.csv) from this computer" className="btn"><FileUp /> Choose CSV file<input type="file" accept=".csv,text/csv" hidden onChange={(e) => load(e.target.files?.[0])} /></label>
+          <label data-tip="Pick the team list (.xlsx or .csv) from this computer" className="btn"><FileUp /> Choose Excel file<input type="file" accept=".xlsx,.csv,text/csv" hidden disabled={busy} onChange={(e) => { void load(e.target.files?.[0]); e.target.value = ''; }} /></label>
           <a data-tip="Download an example file to fill in" className="btn ghost" href={`data:text/csv;charset=utf-8,${encodeURIComponent(TEMPLATE)}`} download="anvay-teams-template.csv"><Download /> Template</a>
           <span className="spacer" />
           <label className="check"><input type="checkbox" checked={verify} onChange={(e) => setVerify(e.target.checked)} /> Mark verified</label>
           <label className="check"><input type="checkbox" checked={generate} onChange={(e) => setGenerate(e.target.checked)} /> Generate credentials after import</label>
         </div>
-        <textarea className="textarea mono" style={{ minHeight: 110 }} placeholder="…or paste CSV here" value={text} onChange={(e) => { setText(e.target.value); setResults({}); }} aria-label="CSV text" />
+        {!sheet && <textarea className="textarea mono" style={{ minHeight: 110 }} placeholder="…or paste CSV here" value={text} onChange={(e) => { setText(e.target.value); setSheet(null); setErr(null); setFileName(''); setResults({}); }} aria-label="CSV text" />}
+        {fileName && <p className="small"><strong>{fileName}</strong> <span className="muted">· {teams.length} team{teams.length === 1 ? '' : 's'}</span></p>}
+        {err && <Banner kind="err">{err}</Banner>}
+        {wrong > 0 && !finished && !busy && <Banner kind="err">{wrong} row{wrong === 1 ? ' needs' : 's need'} correcting. Fix the file and choose it again. Nothing has been added.</Banner>}
         {teams.length > 0 && (
           <div className="panel" style={{ maxHeight: 280, overflow: 'auto' }}>
             <table className="table">
-              <thead><tr><th>#</th><th>Team</th><th>College</th><th>Members</th><th>Result</th></tr></thead>
+              <thead><tr><th>Row</th><th>Team</th><th>College</th><th>Members</th><th>Check</th></tr></thead>
               <tbody>
                 {teams.map((t, i) => (
                   <tr key={i}>
-                    <td className="mono xs">{i + 1}</td>
+                    <td className="mono xs">{t.row}</td>
                     <td><strong>{t.teamName || '—'}</strong>{t.isHostCollege && <span className="xs muted"> · host</span>}</td>
                     <td className="small">{t.college || '—'}</td>
                     <td className="small">{t.members.map((m) => m.name).join(', ') || '—'}</td>
-                    <td className="small">{results[i] ? <span className={`status ${results[i]!.ok ? 'ok' : 'err'}`} title={results[i]!.msg}>{results[i]!.ok ? results[i]!.msg : results[i]!.msg.slice(0, 60)}</span> : <span className="muted xs">ready</span>}</td>
+                    <td className="small">{results[i] ? <span className={`status ${results[i]!.ok ? 'ok' : 'err'}`} title={results[i]!.msg}>{results[i]!.ok ? results[i]!.msg : results[i]!.msg.slice(0, 60)}</span> : problems[i]!.length ? <span className="err-text">{problems[i]!.join('; ')}</span> : <span className="muted xs">ready</span>}</td>
                   </tr>
                 ))}
               </tbody>

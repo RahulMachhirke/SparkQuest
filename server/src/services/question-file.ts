@@ -113,12 +113,15 @@ export function parseQuestionRows(rows: Cell[][]): ParsedSheet {
   return out;
 }
 
-export async function parseQuestionFile(file: Buffer): Promise<ParsedSheet> {
-  let rows: Cell[][];
+async function readRows(file: Buffer): Promise<Cell[][]> {
   try {
-    rows = (await readXlsxFile(file)) as Cell[][];
+    return (await readXlsxFile(file)) as Cell[][];
   } catch {
     throw badRequest('This file could not be read. Save it as an Excel workbook (.xlsx) and try again.');
   }
-  return parseQuestionRows(rows);
 }
+
+export const parseQuestionFile = async (file: Buffer): Promise<ParsedSheet> => parseQuestionRows(await readRows(file));
+
+/** The first sheet as text, for the team import. */
+export const readSheetText = async (file: Buffer) => (await readRows(file)).map((r) => r.map(text));

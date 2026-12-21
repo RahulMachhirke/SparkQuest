@@ -8,13 +8,16 @@ export type Db = Sql | Tx;
 
 export function createDb(env: Pick<Env, 'DATABASE_URL' | 'DATABASE_SSL' | 'DATABASE_POOL_MAX'>, opts: { max?: number } = {}): Sql {
   const ssl = env.DATABASE_SSL === 'disable' ? false : env.DATABASE_SSL === 'require' ? 'require' : { rejectUnauthorized: false };
+  const transactionPooler = /:6543\b/.test(env.DATABASE_URL);
   return postgres(env.DATABASE_URL, {
     max: opts.max ?? env.DATABASE_POOL_MAX,
     ssl: ssl as any,
     idle_timeout: 30,
     connect_timeout: 15,
     // Supabase transaction pooler (port 6543) does not support prepared statements.
-    prepare: !/:6543\b/.test(env.DATABASE_URL),
+    prepare: !transactionPooler,
+    // It also hangs when several queries are sent down one connection without waiting for replies.
+    ...(transactionPooler ? { max_pipeline: 1 } : {}),
     onnotice: () => {},
     types: {
       // numeric -> JS number (scores are small, 2 decimal places)

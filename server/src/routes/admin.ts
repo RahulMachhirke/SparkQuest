@@ -12,7 +12,7 @@ import { getCompetition } from '../services/competition.js';
 import { extendRound, getRound, listRounds, populateEntries, preflight, tickRounds, timerOf, transitionRound } from '../services/rounds.js';
 import { adminQuestions } from '../services/quiz.js';
 import { adminProblem, adminProblemList, importQuestions } from '../services/content.js';
-import { parseQuestionFile } from '../services/question-file.js';
+import { parseQuestionFile, readSheetText } from '../services/question-file.js';
 import { addMember, issueCredentials, listTeams, registerTeam, registrationSchema, updateMember, updateTeam } from '../services/teams.js';
 import { invalidateSubmission, manualVerdict, requeueFailed, requeueSubmission, submissionSummary } from '../services/submissions.js';
 import { queueStats, clearLanguageCache } from '../services/evaluation.js';
@@ -125,6 +125,13 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
       await updateTeam(ctx, actorOf(req), team.id, { ...(extra.verify ? { status: 'verified' as const } : {}), ...(extra.feePaid ? { feePaid: true } : {}) });
     }
     return team;
+  });
+
+  /** Read an .xlsx team list. Nothing is saved: the admin checks the rows, then adds the teams. */
+  api.post('/admin/teams/file', { bodyLimit: 5 * 1024 * 1024 }, async (req) => {
+    requireRole(req, 'admin');
+    if (!Buffer.isBuffer(req.body) || !req.body.length) throw badRequest('Choose an Excel (.xlsx) file');
+    return { rows: await readSheetText(req.body) };
   });
 
   api.patch<{ Params: { id: string } }>('/admin/teams/:id', async (req) => {

@@ -73,10 +73,16 @@ export async function tickLive(ctx: Ctx) {
   if (closed.length) await ctx.bus.publish(ctx.sql, 'quiz');
 }
 
+/**
+ * A question closed early gets its real closing time, so in every case answers received up to
+ * `closes_at` + grace arrived before anyone could see the right one.
+ */
+const closedEarly = (ctx: Ctx) => new Date(ctx.clock.now().getTime() - LIVE_GRACE_MS);
+
 /** Close the question early once every team that has joined the game has answered it. */
 async function closeIfAllAnswered(ctx: Ctx, round: Round, questionId: string) {
   const closed = await ctx.sql`
-    update quiz_live l set phase = 'reveal', step = step + 1, updated_at = now()
+    update quiz_live l set phase = 'reveal', step = step + 1, updated_at = now(), closes_at = least(l.closes_at, ${closedEarly(ctx)})
     where l.round_id = ${round.id} and l.phase = 'question' and l.question_id = ${questionId}
       and not exists (
         select 1 from round_entries e join teams t on t.id = e.team_id and t.status = 'verified' where e.round_id = l.round_id and e.status = 'started'
@@ -101,7 +107,8 @@ export async function hostNext(ctx: Ctx, key: string, step: number, actor: Actor
     }
     const [{ n }] = await tx`select count(*)::int n from questions where round_id = ${round.id} and active`;
     if (live.phase === 'reveal' && live.question_index + 1 >= n) return true;
-    await tx`update quiz_live set phase = ${live.phase === 'question' ? 'reveal' : 'leaderboard'}, step = step + 1, updated_at = now() where round_id = ${round.id}`;
+    if (live.phase === 'question') await tx`update quiz_live set phase = 'reveal', step = step + 1, updated_at = now(), closes_at = least(closes_at, ${closedEarly(ctx)}) where round_id = ${round.id}`;
+    else await tx`update quiz_live set phase = 'leaderboard', step = step + 1, updated_at = now() where round_id = ${round.id}`;
     await ctx.bus.publish(tx, 'quiz');
     return false;
   });
@@ -149,8 +156,11 @@ export async function resetLive(ctx: Ctx, key: string, version: number, actor: A
 const markJoined = (ctx: Ctx, db: Db, round: Round, teamId: string) =>
   db`update round_entries set status = 'started', started_at = coalesce(started_at, ${ctx.clock.now()}) where round_id = ${round.id} and team_id = ${teamId} and status = 'eligible'`;
 
-/** Lock a team's answer. The reply never says whether it was right; that comes with the reveal. */
-export async function answerLive(ctx: Ctx, key: string, teamId: string, userId: string, questionId: string, selected: number[]) {
+/**
+ * Lock a team's answer. The reply never says whether it was right; that comes with the reveal.
+ * `now` is when the answer reached the server, however long the database takes after that.
+ */
+export async function answerLive(ctx: Ctx, key: string, teamId: string, userId: string, questionId: string, selected: number[], now = ctx.clock.now()) {
   const round = await ctx.sql.begin(async (tx) => {
     const { round } = await requireParticipantAccess(tx, key, teamId);
     if (!isLive(round)) throw badRequest('This round is not a live quiz');
@@ -158,8 +168,8 @@ export async function answerLive(ctx: Ctx, key: string, teamId: string, userId: 
     if (round.status !== 'live') throw conflict('The round is not running.');
     // Share lock: the question cannot close between this check and the insert.
     const [live] = await tx`select * from quiz_live where round_id = ${round.id} for share`;
-    const now = ctx.clock.now();
-    if (!live || live.phase !== 'question' || live.question_id !== questionId || now.getTime() > live.closes_at.getTime() + LIVE_GRACE_MS) throw conflict('This question is closed.');
+    // An answer that arrived in time still counts if the question closed while it was being saved.
+    if (!live || !['question', 'reveal'].includes(live.phase) || live.question_id !== questionId || now.getTime() > live.closes_at.getTime() + LIVE_GRACE_MS) throw conflict('This question is closed.');
     if (now < live.opens_at) throw conflict('Answers are not open yet.');
     const [q] = await tx`select type, options from questions where id = ${questionId}`;
     const clean = [...new Set(selected)].sort((a, b) => a - b);
@@ -172,7 +182,7 @@ export async function answerLive(ctx: Ctx, key: string, teamId: string, userId: 
       on conflict do nothing returning 1`;
     if (!saved.length) throw conflict('Your team has already answered this question.');
     await markJoined(ctx, tx, round, teamId);
-    await ctx.bus.publish(tx, 'staff');
+    await ctx.bus.publish(tx, live.phase === 'reveal' ? 'quiz' : 'staff');
     return round;
   });
   // After the commit, so that of two simultaneous last answers one sees both.

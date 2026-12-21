@@ -69,14 +69,14 @@ export async function participantRoutes(api: FastifyInstance, ctx: Ctx) {
   api.post<{ Params: { key: string; qid: string } }>('/rounds/:key/quiz/rapid/:qid', async (req) => {
     const u = requireTeam(req);
     const body = parse(z.object({ selected: z.array(z.number().int().min(0).max(20)).max(20) }), req.body);
-    return answerRapid(ctx, req.params.key, u.teamId, u.id, parse(uuid, req.params.qid), body.selected);
+    return answerRapid(ctx, req.params.key, u.teamId, u.id, parse(uuid, req.params.qid), body.selected, req.receivedAt!);
   });
 
   // Live quiz: lock the answer to the question everyone is on. Right or wrong comes at the reveal.
   api.post<{ Params: { key: string; qid: string } }>('/rounds/:key/quiz/live/:qid', async (req) => {
     const u = requireTeam(req);
     const body = parse(z.object({ selected: z.array(z.number().int().min(0).max(20)).max(20) }), req.body);
-    return answerLive(ctx, req.params.key, u.teamId, u.id, parse(uuid, req.params.qid), body.selected);
+    return answerLive(ctx, req.params.key, u.teamId, u.id, parse(uuid, req.params.qid), body.selected, req.receivedAt!);
   });
 
   api.post<{ Params: { key: string } }>('/rounds/:key/quiz/submit', async (req) => {

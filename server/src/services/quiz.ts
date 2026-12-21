@@ -250,7 +250,7 @@ export async function getRapidForTeam(ctx: Ctx, key: string, teamId: string) {
 }
 
 /** Lock the answer for the question currently shown to the team, and reveal how it scored. */
-export async function answerRapid(ctx: Ctx, key: string, teamId: string, userId: string, questionId: string, selected: number[]) {
+export async function answerRapid(ctx: Ctx, key: string, teamId: string, userId: string, questionId: string, selected: number[], now = ctx.clock.now()) {
   return ctx.sql.begin(async (tx) => {
     const { round, entry } = await requireParticipantAccess(tx, key, teamId);
     if (round.kind !== 'quiz' || !isRapid(round)) throw badRequest('Not a rapid fire round');
@@ -267,7 +267,6 @@ export async function answerRapid(ctx: Ctx, key: string, teamId: string, userId:
     const clean = [...new Set(selected)].sort((x, y) => x - y);
     if (clean.some((i) => !Number.isInteger(i) || i < 0 || i >= n)) throw badRequest('Invalid option');
     if (q.type === 'single' && clean.length > 1) throw badRequest('This question accepts one option');
-    const now = ctx.clock.now();
     const elapsed = now.getTime() - new Date(a.served_at).getTime();
     const inTime = elapsed <= q.time_limit_sec * 1000 + RAPID_GRACE_MS && clean.length > 0;
     await tx`update quiz_answers set selected = ${tx.json(clean)}, locked = true, answered_at = ${inTime ? now : null}, updated_at = ${now}, updated_by = ${userId}

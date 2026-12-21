@@ -101,22 +101,49 @@ export function useResource<T>(url: string | null, opts: { topics?: (t: string) 
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const seq = useRef(0);
-  const load = useCallback(async () => {
-    if (!url) return;
-    const my = ++seq.current;
-    try {
-      const d = await api.get<T>(url);
-      if (my !== seq.current) return;
-      if (d && typeof d === 'object' && 'serverNow' in (d as any)) syncServerTime((d as any).serverNow);
-      else if (d && typeof d === 'object' && (d as any).round?.serverNow) syncServerTime((d as any).round.serverNow);
-      setData(d);
-      setError(null);
-    } catch (e) {
-      if (my === seq.current) setError(e);
-    } finally {
-      if (my === seq.current) setLoading(false);
+  const running = useRef<{ url: string; again: boolean; started: number; done: Promise<void> } | null>(null);
+  // One request at a time. Events that arrive meanwhile ask for one more afterwards; a request
+  // per event would pile up on a slow connection and leave the screen behind.
+  const load = useCallback((): Promise<void> => {
+    if (!url) return Promise.resolve();
+    const now = running.current;
+    if (now?.url === url && Date.now() - now.started < 15_000) {
+      now.again = true;
+      return now.done;
     }
+    const me = { url, again: false, started: 0, done: Promise.resolve() };
+    running.current = me;
+    const once = async () => {
+      const my = ++seq.current;
+      try {
+        const d = await api.get<T>(url);
+        if (my !== seq.current) return;
+        if (d && typeof d === 'object' && 'serverNow' in (d as any)) syncServerTime((d as any).serverNow);
+        else if (d && typeof d === 'object' && (d as any).round?.serverNow) syncServerTime((d as any).round.serverNow);
+        setData(d);
+        setError(null);
+      } catch (e) {
+        if (my === seq.current) setError(e);
+      } finally {
+        if (my === seq.current) setLoading(false);
+      }
+    };
+    me.done = (async () => {
+      do {
+        me.again = false;
+        me.started = Date.now();
+        await once();
+      } while (me.again && running.current === me);
+      if (running.current === me) running.current = null;
+    })();
+    return me.done;
   }, [url]);
+  /** Show a newer state at once; a reply already on its way is older, so it is dropped and asked again. */
+  const replace = useCallback((d: T | null) => {
+    seq.current++;
+    if (running.current) running.current.again = true;
+    setData(d);
+  }, []);
   useEffect(() => {
     setLoading(true);
     setData(null);
@@ -128,5 +155,5 @@ export function useResource<T>(url: string | null, opts: { topics?: (t: string) 
     const id = setInterval(() => document.visibilityState === 'visible' && void load(), opts.pollMs);
     return () => clearInterval(id);
   }, [opts.pollMs, load]);
-  return { data, error, loading, reload: load, setData };
+  return { data, error, loading, reload: load, setData: replace };
 }
