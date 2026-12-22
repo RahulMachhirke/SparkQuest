@@ -16,6 +16,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const RoundPage = lazy(() => import('./pages/RoundPage'));
 const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage'));
 const AdminApp = lazy(() => import('./pages/admin/AdminApp'));
+const ProjectorPage = lazy(() => import('./pages/ProjectorPage'));
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -31,6 +32,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="/app" element={<RequireRole roles={['participant']}><Dashboard /></RequireRole>} />
                 <Route path="/app/round/:key" element={<RequireRole roles={['participant']}><RoundPage /></RequireRole>} />
                 <Route path="/app/leaderboard" element={<RequireRole roles={['participant']}><LeaderboardPage /></RequireRole>} />
+                <Route path="/screen/:key" element={<RequireRole roles={['admin']}><ProjectorPage /></RequireRole>} />
                 <Route path="/admin/*" element={<RequireRole roles={['admin']}><AdminApp /></RequireRole>} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>

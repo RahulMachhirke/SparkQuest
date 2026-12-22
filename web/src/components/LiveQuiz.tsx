@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Check, CheckSquare, Square, X } from 'lucide-react';
 import { useNow } from '../lib/live';
+import { TeamAvatar } from '../lib/avatars';
 
 /** Pieces of the live quiz shared by the team screen and the host screen. */
 
@@ -8,6 +9,7 @@ export interface Standing {
   teamId: string;
   code: string;
   name: string;
+  avatar: string | null;
   score: number;
   correct: number;
   rank: number;
@@ -109,6 +111,7 @@ export function StandingsList({ rows, me }: { rows: Standing[]; me?: string }) {
       {rows.map((r) => (
         <li key={r.teamId} className={r.teamId === me ? 'me' : ''}>
           <span className="lq-rank num">{r.rank}</span>
+          <TeamAvatar avatar={r.avatar} name={r.name} size={30} />
           <span className="grow"><strong>{r.name}</strong> <span className="xs muted mono">{r.code}</span></span>
           {r.moved !== 0 && <span className={`xs num ${r.moved > 0 ? 'ok-text' : 'muted'}`} aria-label={r.moved > 0 ? `up ${r.moved}` : `down ${-r.moved}`}>{r.moved > 0 ? '▲' : '▼'} {Math.abs(r.moved)}</span>}
           <strong className="num">{r.score}</strong>

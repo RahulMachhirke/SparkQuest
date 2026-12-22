@@ -13,6 +13,7 @@ export interface BoardRow {
   code: string;
   name: string;
   college: string;
+  avatar: string | null;
   rank: number;
   tied: boolean;
   /** Worked out from answers, submissions or marks. */
@@ -38,7 +39,7 @@ const shownSince = (r: Round) => (r.kind === 'manual' ? (r.status === 'published
 
 export async function roundRows(db: Db, round: Round, rounds: Round[]): Promise<BoardRow[]> {
   const teams = await db`
-    select t.id, t.code, t.name, t.college,
+    select t.id, t.code, t.name, t.college, t.avatar,
       coalesce((select sum(s.points) from round_scores s where s.round_id = ${round.id} and s.team_id = t.id), 0)::float8 earned,
       coalesce((select sum(a.points) from score_adjustments a where a.round_id = ${round.id} and a.team_id = t.id and a.voided_at is null), 0)::float8 adjustment
     from teams t join round_entries e on e.team_id = t.id and e.round_id = ${round.id}
@@ -55,7 +56,7 @@ export async function roundRows(db: Db, round: Round, rounds: Round[]): Promise<
   const rows = teams.map((t) => {
     const earned = round2(live?.get(t.id) ?? t.earned);
     const adjustment = round2(t.adjustment);
-    return { teamId: t.id as string, code: t.code as string, name: t.name as string, college: t.college as string, rank: 0, tied: false, earned, adjustment, score: round2(earned + adjustment) };
+    return { teamId: t.id as string, code: t.code as string, name: t.name as string, college: t.college as string, avatar: (t.avatar ?? null) as string | null, rank: 0, tied: false, earned, adjustment, score: round2(earned + adjustment) };
   });
   // Only teams still on 0 are held in last round's order; equal scores that were earned stay tied.
   const place = (r: BoardRow) => (r.score === 0 ? before.get(r.teamId) ?? Infinity : 0);

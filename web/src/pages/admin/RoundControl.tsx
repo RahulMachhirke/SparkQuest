@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { Clock, Pause, Play, RotateCcw, Square } from 'lucide-react';
+import { Clock, MonitorPlay, Pause, Play, RotateCcw, Square } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { useResource } from '../../lib/live';
 import { Banner, Countdown, ErrorState, Loading, RoundStatus, useConfirm, useToast } from '../../components/ui';
@@ -101,6 +101,7 @@ export default function RoundControl() {
         </div>
         <div className="spacer" />
         <div className="row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          {hosted && <a className="btn" href={`/screen/${r.key}`} target="_blank" rel="noopener" data-tip="Opens the projector screen in a new window. Drag it to the projector and press F for full screen."><MonitorPlay /> Projector screen</a>}
           {hosted && r.startedAt && r.status !== 'published' && <button data-tip="Practice again: clears every answer and score of this round. Questions and teams stay." className="btn danger" onClick={reset} disabled={busy}><RotateCcw /> Reset round</button>}
           {running && !hosted && <button data-tip="Give every team 5 more minutes" className="btn" onClick={() => extend()} disabled={busy}><Clock /> +5 min</button>}
           {actions.filter((a) => a !== 'evaluate').map((a: string) => (

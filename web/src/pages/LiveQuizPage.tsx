@@ -20,6 +20,10 @@ export default function LiveQuizPage({ round }: { round: any }) {
   const waiting = ['draft', 'scheduled', 'ready'].includes(round.status);
   const { data: s, error, reload } = useResource<LiveState>(waiting ? null : `/api/rounds/${round.key}/quiz`, { topics: (t) => t === 'quiz' || t === 'round' || t === 'leaderboard', pollMs: 4000 });
   const clock = useQuestionClock(s, reload);
+  // Tell the projector this team is in the lobby.
+  useEffect(() => {
+    if (waiting && round.status === 'ready') void api.post(`/api/rounds/${round.key}/lobby`, {}).catch(() => {});
+  }, [waiting, round.status, round.key]);
 
   // One sound per change of phase, not per refresh.
   const heard = useRef('');

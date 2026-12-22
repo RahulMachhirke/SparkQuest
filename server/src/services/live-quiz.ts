@@ -139,7 +139,7 @@ export async function resetLive(ctx: Ctx, key: string, version: number, actor: A
     await tx`delete from quiz_answers where round_id = ${round.id}`;
     await tx`delete from quiz_results where round_id = ${round.id}`;
     await tx`delete from round_scores where round_id = ${round.id}`;
-    await tx`update round_entries set status = 'eligible', started_at = null, submitted_at = null, finalised_at = null where round_id = ${round.id} and status <> 'disqualified'`;
+    await tx`update round_entries set status = 'eligible', started_at = null, submitted_at = null, finalised_at = null, lobby_at = null where round_id = ${round.id} and status <> 'disqualified'`;
     await populateEntries(tx, round);
     await tx`
       update rounds set status = 'ready', started_at = null, ends_at = null, ended_at = null, published_at = null, remaining_at_pause_sec = null,
@@ -198,6 +198,7 @@ interface Standing {
   teamId: string;
   code: string;
   name: string;
+  avatar: string | null;
   /** From answers alone; `score` adds the admin's manual changes. */
   earned: number;
   score: number;
@@ -212,7 +213,7 @@ function rankAll(teams: readonly any[], questions: any[], answers: ReturnType<ty
   const keys = questions.map(keyOf);
   const rows = teams.map((t) => {
     const m = markLive(keys, answers.get(t.id) ?? new Map());
-    return { teamId: t.id as string, code: t.code as string, name: t.name as string, earned: m.score, score: Math.round((m.score + (t.adjustment ?? 0)) * 100) / 100, correct: m.correct, timeTakenMs: m.timeTakenMs, rank: 0, moved: 0 };
+    return { teamId: t.id as string, code: t.code as string, name: t.name as string, avatar: (t.avatar ?? null) as string | null, earned: m.score, score: Math.round((m.score + (t.adjustment ?? 0)) * 100) / 100, correct: m.correct, timeTakenMs: m.timeTakenMs, rank: 0, moved: 0 };
   });
   rows.sort((a, b) => b.score - a.score || a.code.localeCompare(b.code));
   // Equal scores share a place.
@@ -221,7 +222,7 @@ function rankAll(teams: readonly any[], questions: any[], answers: ReturnType<ty
 }
 
 const entered = (db: Db, round: Round) => db`
-  select t.id, t.code, t.name, e.status,
+  select t.id, t.code, t.name, t.avatar, e.status,
     coalesce((select sum(a.points) from score_adjustments a where a.round_id = e.round_id and a.team_id = t.id and a.voided_at is null), 0)::float8 adjustment
   from round_entries e join teams t on t.id = e.team_id
   where e.round_id = ${round.id} and e.status <> 'disqualified' and t.status = 'verified' order by t.code`;

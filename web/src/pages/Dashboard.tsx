@@ -5,11 +5,16 @@ import { useSession } from '../lib/session';
 import { TopBar } from '../components/TopBar';
 import { Banner, Countdown, ErrorState, Loading, RoundStatus } from '../components/ui';
 import { ago, clock } from '../lib/format';
+import { useState } from 'react';
+import { api, errorMessage } from '../lib/api';
+import { AvatarPicker, TeamAvatar } from '../lib/avatars';
+import { Dialog, useToast } from '../components/ui';
 
 const AVAILABLE_KINDS = new Set(['code', 'quiz']); // interfaces shipped in this build
 
 export default function Dashboard() {
   const { user } = useSession();
+  const [picking, setPicking] = useState(false);
   const { data, error, loading, reload } = useResource<any>('/api/me/dashboard', {
     topics: (t) => t === 'round' || t === 'announcement' || t === `team:${user?.teamId}`,
     pollMs: 20000,
@@ -23,7 +28,10 @@ export default function Dashboard() {
       <main className="page">
         {data.judgeMode === 'mock' && <div style={{ marginBottom: 16 }}><Banner kind="warn">Practice environment: code is checked by a simulated judge, not Judge0. Results here are not real.</Banner></div>}
         <div className="page-head">
-          <span className="team-avatar" aria-hidden>{data.team.name.split(/\s+/).map((w: string) => w[0]).join('').slice(0, 2).toUpperCase()}</span>
+          <button type="button" className="avatar-edit" onClick={() => setPicking(true)} data-tip="Choose your team's logo. It appears on the leaderboard and the projector." aria-label="Choose team logo">
+            <TeamAvatar avatar={data.team.avatar} name={data.team.name} size={56} />
+            <span className="xs">{data.team.avatar ? 'Change logo' : 'Choose logo'}</span>
+          </button>
           <div>
             <p className="eyebrow mono">{data.team.code}</p>
             <h1>{data.team.name}</h1>
@@ -92,6 +100,30 @@ export default function Dashboard() {
           </section>
         </div>
       </main>
+      {picking && <LogoDialog current={data.team.avatar} onClose={() => setPicking(false)} onSaved={() => { setPicking(false); void reload(); }} />}
     </>
+  );
+}
+
+function LogoDialog({ current, onClose, onSaved }: { current: string | null; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [value, setValue] = useState<string | null>(current);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.patch('/api/me/avatar', { avatar: value });
+      toast('Team logo saved', 'ok');
+      onSaved();
+    } catch (e) {
+      toast(errorMessage(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title="Choose your team logo" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!value || busy} onClick={save}>Save logo</button></>}>
+      <AvatarPicker value={value} onChange={setValue} />
+    </Dialog>
   );
 }

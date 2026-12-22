@@ -94,6 +94,7 @@ export async function listTeams(db: Db) {
     code: t.code,
     name: t.name,
     college: t.college,
+    avatar: t.avatar,
     isHostCollege: t.is_host_college,
     contactEmail: t.contact_email,
     contactPhone: t.contact_phone,
@@ -113,7 +114,7 @@ export async function listTeams(db: Db) {
   }));
 }
 
-export async function updateTeam(ctx: Ctx, actor: Actor, id: string, patch: { name?: string; college?: string; feePaid?: boolean; paymentRef?: string | null; notes?: string | null; isHostCollege?: boolean; status?: 'registered' | 'verified' | 'rejected' | 'withdrawn'; members?: { id?: string; name: string }[] }) {
+export async function updateTeam(ctx: Ctx, actor: Actor, id: string, patch: { name?: string; college?: string; feePaid?: boolean; paymentRef?: string | null; notes?: string | null; isHostCollege?: boolean; status?: 'registered' | 'verified' | 'rejected' | 'withdrawn'; members?: { id?: string; name: string }[]; avatar?: string | null }) {
   return ctx.sql.begin(async (tx) => {
     const [t] = await tx`select * from teams where id = ${id} for update`;
     if (!t) throw notFound('Team not found');
@@ -139,7 +140,7 @@ export async function updateTeam(ctx: Ctx, actor: Actor, id: string, patch: { na
     }
     await tx`
       update teams set name = ${next.name}, college = ${next.college}, fee_paid = ${next.fee_paid}, payment_ref = ${next.payment_ref},
-        notes = ${next.notes}, is_host_college = ${next.is_host_college}, fee_amount = ${fee}, status = ${next.status},
+        notes = ${next.notes}, avatar = ${patch.avatar === undefined ? t.avatar : patch.avatar}, is_host_college = ${next.is_host_college}, fee_amount = ${fee}, status = ${next.status},
         verified_at = case when ${next.status} = 'verified' and status <> 'verified' then now() else verified_at end,
         verified_by = case when ${next.status} = 'verified' and status <> 'verified' then ${actor.id}::uuid else verified_by end
       where id = ${id}`;
@@ -151,7 +152,7 @@ export async function updateTeam(ctx: Ctx, actor: Actor, id: string, patch: { na
     await audit(tx, actor, 'team.update', 'team', id, { before: { name: t.name, college: t.college, status: t.status, fee_paid: t.fee_paid }, patch });
     await ctx.bus.publish(tx, 'staff');
     await ctx.bus.publish(tx, `team:${id}`);
-    if (next.name !== t.name || next.college !== t.college || next.status !== t.status) {
+    if (next.name !== t.name || next.college !== t.college || next.status !== t.status || (patch.avatar !== undefined && patch.avatar !== t.avatar)) {
       for (const topic of ['round', 'quiz', 'leaderboard']) await ctx.bus.publish(tx, topic);
     }
   });

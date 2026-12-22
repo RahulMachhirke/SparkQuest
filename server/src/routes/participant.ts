@@ -4,7 +4,7 @@ import type { Ctx } from '../context.js';
 import { actorOf, parse, requireTeam, requireUser } from '../app.js';
 import { badRequest, forbidden } from '../lib/errors.js';
 import { getCompetition } from '../services/competition.js';
-import { getEntry, listRounds, requireParticipantAccess, roundPublicView, tickRounds } from '../services/rounds.js';
+import { getEntry, getRound, listRounds, requireParticipantAccess, roundPublicView, tickRounds } from '../services/rounds.js';
 import { answerLive, tickLive } from '../services/live-quiz.js';
 import { answerRapid, getQuizForTeam, saveAnswer, submitQuiz } from '../services/quiz.js';
 import { participantProblems } from '../services/content.js';
@@ -13,6 +13,8 @@ import { digitalDraw, participantBlindView } from '../services/blind.js';
 import { participantRelayView, saveRelayCode, setRelayLanguage, takeLease, tickRelay } from '../services/relay.js';
 import { publicBoard } from '../services/round-board.js';
 import { isLanguageKey } from '../domain/languages.js';
+import { isAvatar } from '../domain/avatars.js';
+import { audit } from '../lib/audit.js';
 
 const uuid = z.uuid();
 
@@ -20,7 +22,7 @@ export async function participantRoutes(api: FastifyInstance, ctx: Ctx) {
   api.get('/me/dashboard', async (req) => {
     const u = requireTeam(req);
     await tickRounds(ctx);
-    const [team] = await ctx.sql`select id, code, name, college, qualification, advanced, status from teams where id = ${u.teamId}`;
+    const [team] = await ctx.sql`select id, code, name, college, avatar, qualification, advanced, status from teams where id = ${u.teamId}`;
     const members = await ctx.sql`select id, display_name, member_index, is_leader from users where team_id = ${u.teamId} and role = 'participant' and active and not team_login order by member_index`;
     const rounds = await listRounds(ctx.sql);
     const now = ctx.clock.now();
@@ -70,6 +72,30 @@ export async function participantRoutes(api: FastifyInstance, ctx: Ctx) {
     const u = requireTeam(req);
     const body = parse(z.object({ selected: z.array(z.number().int().min(0).max(20)).max(20) }), req.body);
     return answerRapid(ctx, req.params.key, u.teamId, u.id, parse(uuid, req.params.qid), body.selected, req.receivedAt!);
+  });
+
+  /** The team picks its logo from the built-in set. */
+  api.patch('/me/avatar', async (req) => {
+    const u = requireTeam(req);
+    const { avatar } = parse(z.object({ avatar: z.string().refine(isAvatar, 'Choose a logo from the list') }), req.body);
+    await ctx.sql.begin(async (tx) => {
+      await tx`update teams set avatar = ${avatar} where id = ${u.teamId}`;
+      await audit(tx, actorOf(req), 'team.avatar', 'team', u.teamId, { avatar });
+      for (const topic of ['staff', 'quiz', 'leaderboard', `team:${u.teamId}`]) await ctx.bus.publish(tx, topic);
+    });
+    return { avatar };
+  });
+
+  /** The team has the quiz waiting screen open, so the projector can show it as joined. */
+  api.post<{ Params: { key: string } }>('/rounds/:key/lobby', async (req) => {
+    const u = requireTeam(req);
+    // Only marks the entry; nothing of the round's content is sent before it starts.
+    const round = await getRound(ctx.sql, req.params.key);
+    const entry = await getEntry(ctx.sql, round.id, u.teamId);
+    if (!entry || entry.status === 'disqualified') throw forbidden('Your team is not entered in this round');
+    const now = await ctx.sql`update round_entries set lobby_at = ${ctx.clock.now()} where round_id = ${round.id} and team_id = ${u.teamId} and lobby_at is null returning 1`;
+    if (now.length) await ctx.bus.publish(ctx.sql, 'staff');
+    return { joined: true };
   });
 
   // Live quiz: lock the answer to the question everyone is on. Right or wrong comes at the reveal.

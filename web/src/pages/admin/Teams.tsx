@@ -5,6 +5,7 @@ import { useResource } from '../../lib/live';
 import { useSession } from '../../lib/session';
 import { Banner, Dialog, ErrorState, Loading, useConfirm, useToast } from '../../components/ui';
 import { ago, statusClass } from '../../lib/format';
+import { AvatarPicker, TeamAvatar } from '../../lib/avatars';
 
 type Creds = { teamCode: string; teamName: string; members: { name: string; username: string; password: string }[] }[];
 
@@ -127,7 +128,7 @@ export default function Teams() {
                   <tr key={t.id}>
                     {staff && <td><input type="checkbox" aria-label={`Select ${t.name}`} checked={sel.has(t.id)} onChange={() => toggle(t.id)} /></td>}
                     <td className="mono">{t.code}</td>
-                    <td><strong>{t.name}</strong><div className="xs muted">{t.college}{t.isHostCollege ? ' · host' : ''}</div></td>
+                    <td><div className="row"><TeamAvatar avatar={t.avatar} name={t.name} size={32} /><div><strong>{t.name}</strong><div className="xs muted">{t.college}{t.isHostCollege ? ' · host' : ''}</div></div></div></td>
                     <td className="small nowrap"><span className="mono">{t.login?.username ?? '—'}</span>{t.login && !t.login.hasCredentials && <div className="xs" style={{ color: 'var(--warn)' }}>no password</div>}</td>
                     <td className="small">{t.members.filter((m: any) => m.active).map((m: any) => <div key={m.id}>{m.name}{m.isLeader && <span className="xs muted"> · lead</span>}</div>)}</td>
                     <td className="small nowrap">
@@ -244,6 +245,7 @@ function EditTeamDialog({ team, onClose, onSaved }: { team: any; onClose: () => 
   const toast = useToast();
   const [name, setName] = useState<string>(team.name);
   const [college, setCollege] = useState<string>(team.college);
+  const [avatar, setAvatar] = useState<string | null>(team.avatar);
   const [members, setMembers] = useState<Member[]>(team.members.filter((m: any) => m.active).map((m: any) => ({ id: m.id, name: m.name })));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -252,7 +254,7 @@ function EditTeamDialog({ team, onClose, onSaved }: { team: any; onClose: () => 
     setErr(null);
     try {
       // A row left empty was never filled in; emptying an existing name is a mistake the server reports.
-      await api.patch(`/api/admin/teams/${team.id}`, { name, college, members: members.filter((m) => m.id || m.name.trim()) });
+      await api.patch(`/api/admin/teams/${team.id}`, { name, college, ...(avatar !== team.avatar ? { avatar } : {}), members: members.filter((m) => m.id || m.name.trim()) });
       toast(`${team.code} saved`, 'ok');
       onSaved();
     } catch (e) {
@@ -279,6 +281,7 @@ function EditTeamDialog({ team, onClose, onSaved }: { team: any; onClose: () => 
           <div className="field"><label htmlFor="ec">College</label><input id="ec" className="input" maxLength={120} value={college} onChange={(e) => setCollege(e.target.value)} /></div>
         </div>
         <MemberFields members={members} onChange={setMembers} label="Members" />
+        <div className="field"><span className="label">Logo <span className="muted">(teams can also choose it themselves)</span></span><AvatarPicker value={avatar} onChange={setAvatar} /></div>
         {err && <Banner kind="err">{err}</Banner>}
       </div>
     </Dialog>

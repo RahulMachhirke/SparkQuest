@@ -14,6 +14,13 @@ latest work. The sections after it describe the earlier work by Arya and are kep
 
 ---
 
+### Projector screen and team logos (2026-12-22)
+
+- **Projector:** on the Round 1 page, click **Projector screen**. It opens in a new window: drag it to the projector and press **F** for full screen. It has no buttons and follows the host. It shows the lobby (website address, plus teams as they open their waiting screen), the question with a big countdown and "X of Y answered", the answer with counts per option, the top 10 with up and down arrows, and a podium at the end. The answer never shows before the reveal. Admin only (`/screen/r1`, data from `GET /api/admin/rounds/:key/screen`).
+- **Team logos:** teams click their logo on the dashboard and choose from 36 icons × 8 colours. An admin can change it in **Edit team**. No uploads: the server accepts only names from `server/src/domain/avatars.ts`. Logos show on the projector, the team's quiz leaderboard, the leaderboard pages and the admin Teams list.
+- Migration `008_team_avatars.sql` adds `teams.avatar` and `round_entries.lobby_at`. **Reset round** empties the lobby.
+- Tests: `tests/integration/projector.test.ts`. All tests pass locally. The two speed-point tests can fail when the laptop is very busy (see the Supabase note above); run on their own, they pass.
+
 ## 1. What ANVAY is
 
 ANVAY (अन्वय, "IGNITE THE IMPOSSIBLE") is a team programming competition. It is run by the

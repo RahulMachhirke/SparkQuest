@@ -9,9 +9,10 @@ import { competitionConfigSchema, parseRoundConfig, roundCommonSchema } from '..
 import { mapJudgeLanguages } from '../domain/languages.js';
 import { allowedActions, remainingSec } from '../domain/timing.js';
 import { getCompetition } from '../services/competition.js';
-import { extendRound, getRound, listRounds, populateEntries, preflight, tickRounds, timerOf, transitionRound } from '../services/rounds.js';
+import { extendRound, getRound, listRounds, populateEntries, preflight, roundPublicView, tickRounds, timerOf, transitionRound } from '../services/rounds.js';
 import { adminQuestions } from '../services/quiz.js';
 import { adminProblem, adminProblemList, importQuestions } from '../services/content.js';
+import { isAvatar } from '../domain/avatars.js';
 import { parseQuestionFile, readSheetText } from '../services/question-file.js';
 import { addMember, issueCredentials, listTeams, registerTeam, registrationSchema, updateMember, updateTeam } from '../services/teams.js';
 import { invalidateSubmission, manualVerdict, requeueFailed, requeueSubmission, submissionSummary } from '../services/submissions.js';
@@ -22,7 +23,7 @@ import { forceReleaseLease, manualHandoff, relayStateFor, restoreRevision, setWo
 import { addAdjustment, buildLeaderboard, finalResults, podiumTies, publishFinalResults, recomputeRound, setFreeze, setScore, verifyScores, voidAdjustment } from '../services/scores.js';
 import { applyQualification, qualificationPreview } from '../services/qualification.js';
 import { finaliseQuiz, rapidProgress } from '../services/quiz.js';
-import { hostNext, isLive, liveForHost, resetLive } from '../services/live-quiz.js';
+import { hostNext, isLive, liveForHost, resetLive, tickLive } from '../services/live-quiz.js';
 import { roundRows } from '../services/round-board.js';
 import { marksSheet, publishMarks, saveMarks } from '../services/marks.js';
 
@@ -140,6 +141,7 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
       z.object({
         name: z.string().trim().min(2).max(40).optional(),
         college: z.string().trim().min(2).max(120).optional(),
+        avatar: z.string().refine(isAvatar, 'Choose a logo from the list').nullable().optional(),
         members: z.array(z.object({ id: uuid.optional(), name: z.string().trim().min(2, 'Member name is too short').max(60) })).max(6).optional(),
         feePaid: z.boolean().optional(),
         paymentRef: z.string().max(80).nullish(),
@@ -351,6 +353,22 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
   api.get<{ Params: { key: string } }>('/admin/rounds/:key/live', async (req) => {
     requireRole(req, 'admin');
     return liveForHost(ctx, req.params.key);
+  });
+  /** Everything the projector shows: the lobby before the quiz, then the host's view of the game. */
+  api.get<{ Params: { key: string } }>('/admin/rounds/:key/screen', async (req) => {
+    requireRole(req, 'admin');
+    await tickLive(ctx);
+    const round = await getRound(ctx.sql, req.params.key);
+    const teams = await ctx.sql`
+      select t.id, t.code, t.name, t.avatar, e.lobby_at from round_entries e join teams t on t.id = e.team_id
+      where e.round_id = ${round.id} and e.status <> 'disqualified' and t.status = 'verified' order by e.lobby_at nulls last, t.code`;
+    const [started] = await ctx.sql`select 1 from quiz_live where round_id = ${round.id}`;
+    return {
+      round: roundPublicView(round, ctx.clock.now()),
+      address: ctx.env.PUBLIC_ORIGIN.replace(/^https?:\/\//, '').replace(/\/$/, ''),
+      teams: teams.map((t) => ({ teamId: t.id, code: t.code, name: t.name, avatar: t.avatar, joined: !!t.lobby_at || round.status === 'live' })),
+      live: started ? await liveForHost(ctx, req.params.key) : null,
+    };
   });
   api.post<{ Params: { key: string } }>('/admin/rounds/:key/live/next', async (req) => {
     requireRole(req, 'admin');
