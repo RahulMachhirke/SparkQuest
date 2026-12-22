@@ -26,9 +26,8 @@ It covers:
 | Admin console (rounds, submissions, leaderboard with audited adjustments, settings) | Done |
 | Rounds 3, 4, 5 and the tie-break Algorithm Sprint | Server side done; participant UI in progress |
 
-This branch merges two earlier lines of work: the `arya` platform (base, auth, Round 2, style) and
-the `main` app (Round 1, leaderboard ideas). The `main` app is kept unchanged under
-[`legacy/main-app`](legacy/README.md) for reference; nothing there is built or run.
+`main` is the only long-lived branch and holds all the work. The first browser-only app was removed
+on 2026-12-23; it is still in the git history (commit `517547a`).
 
 **Picking up this work (human or AI)? Read [HANDOFF.md](HANDOFF.md) first.** It covers context, what is left, and rules that must not be broken.
 
@@ -50,7 +49,7 @@ UI system: [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
 **Requirements:** Node.js 22 or newer (the current LTS works), Docker, git.
 
 ```bash
-git clone -b arya https://github.com/RahulMachhirke/SparkQuest.git anvay
+git clone https://github.com/RahulMachhirke/SparkQuest.git anvay
 cd anvay
 cp .env.example .env
 ```
@@ -295,7 +294,6 @@ web/src/          React app (participant pages, admin console)
 tools/judge-runner Judge0-compatible sandboxed runner
 tests/            unit, integration, simulation and e2e tests
 docs/             progress, decisions, design system, screenshots
-legacy/main-app/  the earlier `main` branch app, kept for reference (not built)
 ```
 
 ## Security notes

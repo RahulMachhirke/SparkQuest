@@ -7,7 +7,8 @@ This file is for the next engineer or AI agent working on ANVAY. It records:
 - what is left to do
 - the rules that must not be broken
 
-Branch: `rahul` (built on `merged`). Last updated: 2026-12-22.
+Branch: `main`, the only long-lived branch. Last updated: 2026-12-23. The older branches `arya`, `merged`
+and `rahul` named below were combined into it and deleted; their commits are in its history.
 
 **New here? Start with [Round 1 on branch `rahul`](#round-1-on-branch-rahul-2026-12-20--22).** It is the
 latest work. The sections after it describe the earlier work by Arya and are kept for context.
@@ -241,7 +242,7 @@ The admin screens were simplified: every button explains itself while the cursor
 - From `main`: Round 1 rapid fire (per-question timer, speed points, streaks, sounds, confetti,
   room monitor, question bank) rebuilt on the server, and the leaderboard search, podium and
   quick score adjustment (now audited adjustments).
-- `main`'s original files are under `legacy/main-app/`, unchanged and not built.
+- `main`'s original files were removed on 2026-12-23. They are in the git history at commit `517547a`.
 - Migration `003_team_login_rapid_fire.sql` adds the team logins and the rapid-fire columns.
 - Round 1 is in `services/quiz.ts` (`getRapidForTeam`, `answerRapid`, `rapidProgress`),
   scoring in `domain/scoring.ts` (`markRapid`), UI in `web/src/pages/QuizPage.tsx` and
@@ -264,7 +265,7 @@ The admin screens were simplified: every button explains itself while the cursor
 
 ## 3. What to build next (in priority order)
 
-1. **Round 1: finish for the event** (branch `rahul`, see above).
+1. **Round 1: finish for the event** (see above).
    - Host the API next to the database (Singapore) and measure again.
    - Find out why 3 speed-point tests fail on Supabase (see the test results).
    - Play a full game on real phones and laptops over the college Wi-Fi.

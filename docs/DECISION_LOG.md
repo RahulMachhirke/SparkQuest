@@ -25,3 +25,4 @@
 | 21 | 2026-12-21 | Admin screens stay simple: every button explains itself on hover, rare panels fold. No feature removed. | Asked for by the event team. |
 | 22 | 2026-12-22 | Answers are timed when the request arrives, not when it is saved. | On a remote database, 15 simultaneous answers were stamped up to 1 s apart, which cost up to 32 points. |
 | 23 | 2026-12-22 | Supabase transaction pooler gets one query at a time per connection (`max_pipeline: 1`). | It hung on pipelined queries: 5 of 5 runs hung before, 0 of 5 after. |
+| 24 | 2026-12-23 | One long-lived branch, `main`, taken from `rahul`. Branches `arya`, `merged` and `rahul` and the `legacy/` folder deleted. | Several branches caused confusion about which code was current. All their commits are in `main`'s history. |
