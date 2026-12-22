@@ -16,6 +16,8 @@ export interface JudgeResult {
   message: string | null;
   timeSec: number | null;
   memoryKb: number | null;
+  /** The judge no longer knows this token (it was restarted): the test must be sent again. */
+  lost?: boolean;
 }
 
 export type JudgeErrorKind = 'timeout' | 'rate_limited' | 'unavailable' | 'auth' | 'bad_request' | 'unknown';

@@ -122,20 +122,28 @@ accepted. Every screen shows a banner while mock mode is on, and production refu
 To run real code (Python, C, C++, Java) on your machine:
 
 ```bash
-docker pull python:3.12-slim gcc:14 eclipse-temurin:21-jdk
-RUNNER_TOKEN=local-runner-token npm run judge:local    # Judge0-compatible runner on :2358
+docker pull python:3.12-slim
+docker pull gcc:14
+docker pull eclipse-temurin:21-jdk
 ```
 
-Then change these lines in `.env` and restart `npm run dev`:
+Change these lines in `.env`:
 
 ```
 JUDGE0_MODE=http
 JUDGE0_URL=http://localhost:2358
 JUDGE0_AUTH_HEADER=X-Auth-Token
 JUDGE0_AUTH_TOKEN=local-runner-token
+RUNNER_TOKEN=local-runner-token
 ```
 
-The runner executes every test in a throwaway container with:
+Then start the runner in its own terminal, and restart `npm run dev`:
+
+```bash
+npm run judge:local    # Judge0-compatible runner on :2358
+```
+
+The runner executes every submission in a throwaway container with:
 
 - no network and a read-only filesystem
 - an unprivileged user

@@ -6,6 +6,7 @@ import { MockJudge } from '../judge/mock.js';
 import { getConfig } from './competition.js';
 import { getRoundById } from './rounds.js';
 import { recomputeTeamRound } from './scores.js';
+import { VISIBLE_KINDS } from './submissions.js';
 import { mockSolverFor } from '../seed/solvers.js';
 
 const STALE_LOCK_SEC = 120;
@@ -103,8 +104,12 @@ export async function processJob(ctx: Ctx, job: ClaimedJob): Promise<'done' | 'r
     const needToken = rows.filter((r) => !r.judge_token);
     if (needToken.length) {
       const languageId = await resolveLanguageId(ctx, sub.language);
-      for (let i = 0; i < needToken.length; i += BATCH) {
-        const chunk = needToken.slice(i, i + BATCH);
+      // Tests in one batch may share a sandbox, so hidden tests never travel with ones whose output
+      // the team can see: a program could otherwise carry a hidden input over and print it.
+      const isHidden = (r: any) => !VISIBLE_KINDS.has(r.kind);
+      const chunks = [needToken.filter((r) => !isHidden(r)), needToken.filter(isHidden)].flatMap((part) =>
+        Array.from({ length: Math.ceil(part.length / BATCH) }, (_, i) => part.slice(i * BATCH, (i + 1) * BATCH)));
+      for (const chunk of chunks) {
         const tokens = await ctx.judge.submitBatch(
           chunk.map((r) => ({
             languageId,
@@ -129,6 +134,12 @@ export async function processJob(ctx: Ctx, job: ClaimedJob): Promise<'done' | 'r
       for (let i = 0; i < open.length; i += BATCH) {
         const chunk = open.slice(i, i + BATCH);
         const results = await ctx.judge.getBatch(chunk.map((r) => r.judge_token));
+        const lost = chunk.filter((_, k) => results[k]!.lost).map((r) => r.id);
+        if (lost.length) {
+          // Finished results are kept; only the forgotten tests run again, on the retry.
+          await ctx.sql`update submission_tests set judge_token = null where id in ${ctx.sql(lost)}`;
+          throw new JudgeError('unavailable', `Judge0 lost ${lost.length} test(s), probably after a restart; sending them again`, true);
+        }
         for (let k = 0; k < chunk.length; k++) {
           const r = results[k]!;
           if (!isFinalStatus(r.statusId)) continue;
@@ -144,7 +155,7 @@ export async function processJob(ctx: Ctx, job: ClaimedJob): Promise<'done' | 'r
         return 'retry';
       }
       await sleep(delay);
-      delay = Math.min(2000, Math.round(delay * 1.6));
+      delay = Math.min(1000, Math.round(delay * 1.6));
     }
 
     await finishSubmission(ctx, sub, pv, rows);

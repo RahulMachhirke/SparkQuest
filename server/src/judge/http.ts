@@ -13,6 +13,7 @@ export interface HttpJudgeOptions {
 
 const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
 const unb64 = (s: string | null | undefined) => (s == null ? null : Buffer.from(s, 'base64').toString('utf8'));
+const lost = (token: string): JudgeResult => ({ token, lost: true, statusId: 1, statusDescription: 'Lost', stdout: null, stderr: null, compileOutput: null, message: null, timeSec: null, memoryKb: null });
 const FIELDS = 'token,status_id,status,stdout,stderr,compile_output,message,time,memory';
 
 /** Bounded concurrency gate for outbound Judge0 requests. */
@@ -52,7 +53,8 @@ export class HttpJudge implements JudgeAdapter {
     return h;
   }
 
-  private async request(method: string, path: string, body?: unknown): Promise<any> {
+  /** `null` for a 404 when `missingOk`, so a poll can tell a forgotten token from a real error. */
+  private async request(method: string, path: string, body?: unknown, missingOk = false): Promise<any> {
     return this.gate.run(async () => {
       const url = this.o.baseUrl.replace(/\/+$/, '') + path;
       const ctrl = new AbortController();
@@ -72,6 +74,7 @@ export class HttpJudge implements JudgeAdapter {
       }
       if (res.status === 401 || res.status === 403) throw new JudgeError('auth', `Judge0 rejected credentials (${res.status})`, false);
       if (res.status >= 500) throw new JudgeError('unavailable', `Judge0 server error ${res.status}`, true);
+      if (missingOk && res.status === 404) return null;
       const text = await res.text();
       let json: any = null;
       try {
@@ -135,10 +138,13 @@ export class HttpJudge implements JudgeAdapter {
       const out = await this.request('GET', `/submissions/batch?tokens=${tokens.map(encodeURIComponent).join(',')}&base64_encoded=true&fields=${FIELDS}`);
       const list: any[] = out?.submissions ?? [];
       const byToken = new Map(list.filter(Boolean).map((s) => [s.token, this.parse(s)]));
-      return tokens.map((t) => byToken.get(t) ?? { token: t, statusId: 1, statusDescription: 'In Queue', stdout: null, stderr: null, compileOutput: null, message: null, timeSec: null, memoryKb: null });
+      return tokens.map((t) => byToken.get(t) ?? lost(t));
     }
     const res: JudgeResult[] = [];
-    for (const t of tokens) res.push(this.parse(await this.request('GET', `/submissions/${encodeURIComponent(t)}?base64_encoded=true&fields=${FIELDS}`)));
+    for (const t of tokens) {
+      const o = await this.request('GET', `/submissions/${encodeURIComponent(t)}?base64_encoded=true&fields=${FIELDS}`, undefined, true);
+      res.push(o ? this.parse(o) : lost(t));
+    }
     return res;
   }
 
