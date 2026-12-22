@@ -7,7 +7,10 @@ This file is for the next engineer or AI agent working on ANVAY. It records:
 - what is left to do
 - the rules that must not be broken
 
-Branch: `arya`. Last updated: 2026-12-11.
+Branch: `rahul` (built on `merged`). Last updated: 2026-12-22.
+
+**New here? Start with [Round 1 on branch `rahul`](#round-1-on-branch-rahul-2026-12-20--22).** It is the
+latest work. The sections after it describe the earlier work by Arya and are kept for context.
 
 ---
 
@@ -28,7 +31,7 @@ The rounds are:
 
 | Key | Round | Format | How it is scored |
 | --- | --- | --- | --- |
-| `r1` | Rapid Fire | Timed quiz | Automatic, against the answer key |
+| `r1` | Rapid Fire | Live hosted quiz, like Kahoot | Automatic: up to 1000 points per question for a fast right answer |
 | `r2` | Bug Hunt | Fix buggy code (Python, C++, C, Java) | Judge0 against hidden tests. **Highest priority.** |
 | `r3` | Blind Coding | Write code without seeing the output | Judge0. Switched off until decided. |
 | `r4` | Reverse Logic | Pen and paper | Faculty mark the papers; an admin types each team's total. **No AI grading.** |
@@ -47,6 +50,98 @@ The original brief also asks for:
 ---
 
 ## 2. Current state
+
+### Round 1 on branch `rahul` (2026-12-20 – 22)
+
+Work by Rahul, with Claude Code. Scope agreed with the event team: **finish and test Round 1 only**;
+the other rounds wait. Commits `76f1402` … `2d366c2`.
+
+**What a team sees**
+
+1. Sign in with the team login → dashboard → **Rapid Fire → Wait here**.
+2. The quiz starts by itself when the admin starts it. Every team is on the same question.
+3. Each question shows for 4 s (`LEAD_MS`), then four coloured answer tiles and a shared timer open.
+4. One tap locks the answer. For "choose all that apply" questions, tick the options and press
+   **Submit answer**; only the exact set is correct.
+5. After the question closes: right or wrong, points, position, then the top 5.
+6. At the end: final position and the full Round 1 leaderboard (confetti for the top 3).
+
+Refreshing keeps the same question and timer. Pausing freezes every timer. Teams never see the
+answer before the question closes, or the combined leaderboard.
+
+**What the admin does**
+
+| Task | Where |
+| --- | --- |
+| Upload questions | **Rounds → Rapid Fire → Upload Excel file.** The Kahoot `.xlsx` template. Every row is checked (lengths, 5–240 s, answer numbers, repeats, Excel turning cells into dates) and nothing changes until the file has no errors. A new file replaces all questions. |
+| Run the quiz | **Mark ready**, **Start round**, then one button moves everyone on: Close question → Show leaderboard → Next question → Finish quiz. Pause, Resume and End round now work as before. |
+| Practise | **Reset round** clears all answers and scores of Round 1; questions and teams stay. Published results must be unpublished first. |
+| Scores | **Leaderboard** has a tab per round. **Edit score** adds, subtracts or replaces points with a reason; every change is logged and can be undone. **Combined** (all rounds) is for admins only. |
+| Teams | **Import Excel** (`.xlsx` or CSV, every row checked first), **Add team**, **Edit** (name, college, members), status, fee, passwords. |
+
+The admin screens were simplified: every button explains itself while the cursor is on it
+(`web/src/components/Tips.tsx`), and rarely used panels fold away. No feature was removed.
+
+**Rules decided with the event team**
+
+- Live quiz scoring: a correct answer earns 1000 × (1 − time used ÷ time limit ÷ 2), so 1000 to
+  500; full 1000 under 0.5 s. Wrong or no answer: 0. **No streak bonus, no negative marks.**
+- Equal scores share a place.
+- Teams see **one leaderboard per round**. When the next round starts, its board replaces the old
+  one; everyone starts at 0, listed in the previous round's order until they score.
+- The combined board is for admins only. Winners are decided by the admins after each round.
+- Questions will change several times before the event. The real file stays out of git.
+- The old self-paced Round 1 (`mode: rapid`) still works and can be chosen in the round settings.
+
+**Team changes**
+
+- A team verified after **Mark ready** still joins any round that has not started.
+- **Withdrawn** or **Rejected**: signed out, and gone from rounds and leaderboards, even mid-quiz.
+  Scores are kept; setting the team back to **Verified** brings them back.
+
+**Fixes found while testing**
+
+- Login rate limit was keyed per network (a whole lab shares one), so the 13th login in a minute
+  failed with a 500. Now per username, with a proper 429.
+- If the server cannot be reached while a page loads, the page shows **Reconnecting…** and
+  retries, instead of the sign-in page.
+- **Supabase transaction pooler (port 6543) hung** whenever several queries went down one
+  connection. Fixed with `max_pipeline: 1` for that port (`server/src/lib/db.ts`).
+- **Answer time is taken when the request arrives** (`req.receivedAt`), before any database work.
+  Before, 15 teams answering together were stamped up to about 1 s apart (up to 32 points).
+- **Screens send one request at a time** (`useResource` in `web/src/lib/live.ts`). Before, on a
+  slow connection, refetches piled up and the host screen stayed on the old question.
+
+**Where the code is**
+
+| Part | Files |
+| --- | --- |
+| Live quiz | `server/src/services/live-quiz.ts`, `server/migrations/007_live_quiz.sql`, `domain/scoring.ts` (`livePoints`, `markLive`) |
+| Excel files | `server/src/services/question-file.ts` (questions, and sheet reading for team import) |
+| Per-round leaderboard | `server/src/services/round-board.ts`; combined board and `setScore` in `services/scores.ts` |
+| Team changes | `services/teams.ts` (`replaceMembers`), `enterReadyRounds` in `services/rounds.ts` |
+| Screens | `web/src/pages/LiveQuizPage.tsx`, `components/LiveQuiz.tsx`, `pages/admin/LiveHost.tsx`, `RoundControl.tsx`, `QuizAdmin.tsx`, `AdminLeaderboard.tsx`, `Teams.tsx` |
+| Tests | `tests/integration/live-quiz`, `live-timing`, `question-file`, `round-board`, `team-changes` |
+
+**Test results (2026-12-22)**
+
+- Local Postgres: `npx vitest run` — **153 passed, 6 skipped, 0 failed**. On Windows the 9 Python
+  checks need a `python3` command; Windows installs Python as `python`, so they fail without one.
+- Supabase (Singapore), with the server on a laptop in India (about 55 ms per database trip):
+  - The full suite before the fixes: 147 passed, 3 failed. After the fixes, the 3 files with
+    those tests: 21 passed, 3 failed. All 3 check speed points. They probably fail because the
+    test clock runs in real time and each slow database call adds to the measured time, but this
+    is **not yet proven**.
+  - Measured directly: 15 teams answering at once are now stamped 1–2 ms apart (0 points).
+  - Full 15-team game in 15 Chrome windows (half phone-sized): all 4 questions opened on every
+    screen together, all 15 final screens were identical, admin score edits reached the teams'
+    leaderboard by themselves, 0 errors.
+  - Slow only because of the distance: finishing the quiz took about 37 s, and screens took about
+    2 s to update. Running the server next to the database should help; **not yet measured**.
+- Not tested yet: real phones on the college Wi-Fi, a hosted deployment, and the Round 2
+  Playwright test after these changes.
+
+### Earlier work (Arya, up to 2026-12-12)
 
 ### Done and tested
 
@@ -165,8 +260,14 @@ The original brief also asks for:
 
 ## 3. What to build next (in priority order)
 
-1. ~~Round 1 — Rapid Fire~~ done in the merge (see above). Still open: write the real
-   question set with the event team (seed questions are placeholders, 10 points each).
+1. **Round 1: finish for the event** (branch `rahul`, see above).
+   - Host the API next to the database (Singapore) and measure again.
+   - Find out why 3 speed-point tests fail on Supabase (see the test results).
+   - Play a full game on real phones and laptops over the college Wi-Fi.
+   - Upload the real questions and import the real teams.
+   - Open question: Round 1 scores (up to 1000 per question) are far larger than other rounds'
+     in the combined board. Decide whether to scale them.
+   - Optional: a projector screen for the hosted quiz.
 2. **Round 3 — Blind Coding UI.**
    - Reuse `CodeWorkspace.tsx`, with output hidden and Run disabled or limited by config.
    - Service: `blind.ts`.
@@ -242,7 +343,11 @@ npm run typecheck && npm test && npm run test:e2e
 - Demo password for every seeded account: `anvay-demo-2026`.
 - Admin account: `admin`.
 - Team logins: `anv001` … `anv015` (one per team).
-- Supabase instead of Docker: see README → Using Supabase.
+- Supabase instead of Docker: see README → Using Supabase. Put both links in `.env` (never in
+  git or chat). Tests wipe their database: use a separate, empty Supabase project, never the
+  event's.
+- Windows: there is no Docker on some laptops. Any local Postgres works; set `DATABASE_URL` and
+  `TEST_DATABASE_URL` to it.
 
 ---
 

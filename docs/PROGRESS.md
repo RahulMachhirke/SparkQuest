@@ -1,5 +1,24 @@
 # Progress
 
+## Checkpoint 2 — Round 1 live quiz (branch `rahul`, 2026-12-22)
+
+Details, rules and file locations: [HANDOFF.md → Round 1 on branch `rahul`](../HANDOFF.md#round-1-on-branch-rahul-2026-12-20--22).
+
+### Done and tested
+- Round 1 as a live hosted quiz (Kahoot-style), with Excel question upload, Reset round, pause and resume.
+- One leaderboard per round for teams; combined board and score editing (add, subtract, replace, undo) for admins.
+- Excel team import, Edit team, late-verified teams join rounds that have not started, withdrawn teams leave the boards.
+- Simpler admin screens with an explanation on every button.
+- Fixes: login rate limit per username; "Reconnecting…" instead of the sign-in page; Supabase pooler hang; fair answer timing; screens no longer fall behind on a slow connection.
+
+### Test results (2026-12-22)
+- Local: 153 passed, 6 skipped, 0 failed (`python3` must exist for the 9 Python checks).
+- Supabase test project: full 15-team browser game passed. 3 speed-point tests still fail there; cause not proven yet.
+- Not tested: real devices on the college Wi-Fi, hosted deployment, Round 2 Playwright test after these changes.
+
+### Next
+- Host next to the database and measure; investigate the 3 tests; real-device test; real questions and teams.
+
 ## Checkpoint 1 — Round 2 (Bug Hunt) ready for review (2026-12-11)
 
 ### Done and tested
