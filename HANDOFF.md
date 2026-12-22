@@ -79,6 +79,9 @@ answer before the question closes, or the combined leaderboard.
 | Scores | **Leaderboard** has a tab per round. **Edit score** adds, subtracts or replaces points with a reason; every change is logged and can be undone. **Combined** (all rounds) is for admins only. |
 | Teams | **Import Excel** (`.xlsx` or CSV, every row checked first), **Add team**, **Edit** (name, college, members), status, fee, passwords. |
 
+Sample files for both uploads are in `samples/`: `ANVAY Questions Sample.xlsx` (the Kahoot template with
+6 example questions) and `ANVAY Teams Template.xlsx` (with a **How to fill** tab).
+
 The admin screens were simplified: every button explains itself while the cursor is on it
 (`web/src/components/Tips.tsx`), and rarely used panels fold away. No feature was removed.
 
@@ -138,7 +141,8 @@ The admin screens were simplified: every button explains itself while the cursor
     leaderboard by themselves, 0 errors.
   - Slow only because of the distance: finishing the quiz took about 37 s, and screens took about
     2 s to update. Running the server next to the database should help; **not yet measured**.
-- Not tested yet: real phones on the college Wi-Fi, a hosted deployment, and the Round 2
+- 2026-12-22: a full game on a real phone and a laptop over home Wi-Fi worked.
+- Not tested yet: the college Wi-Fi, many phones at once, a hosted deployment, and the Round 2
   Playwright test after these changes.
 
 ### Earlier work (Arya, up to 2026-12-12)
