@@ -3,6 +3,7 @@ import type { Db, Tx } from '../lib/db.js';
 import { audit, type Actor } from '../lib/audit.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { LIVE_POINTS, markLive, type LiveAnswer, type LiveQuestionKey } from '../domain/scoring.js';
+import { getCompetition } from './competition.js';
 import { getRound, populateEntries, requireParticipantAccess, roundPublicView, transitionRound, type Round } from './rounds.js';
 
 /**
@@ -162,6 +163,9 @@ const markJoined = (ctx: Ctx, db: Db, round: Round, teamId: string) =>
  */
 export async function answerLive(ctx: Ctx, key: string, teamId: string, userId: string, questionId: string, selected: number[], now = ctx.clock.now()) {
   const round = await ctx.sql.begin(async (tx) => {
+    // Same lock order as the host's button (round, then quiz_live). Without this the insert below
+    // locks the round last, and an answer and a click at the same moment deadlock.
+    await tx`select 1 from rounds where key = ${key} for key share`;
     const { round } = await requireParticipantAccess(tx, key, teamId);
     if (!isLive(round)) throw badRequest('This round is not a live quiz');
     if (round.status === 'paused') throw conflict('The round is paused.');
@@ -241,6 +245,9 @@ async function liveState(ctx: Ctx, round: Round, teamId: string | null) {
   const questions = await activeQuestions(db, round);
   const rows = await db`select * from quiz_answers where round_id = ${round.id}`;
   const teams = await entered(db, round);
+  // The host's screen gets projected, so it follows the same rule as the teams' screens.
+  const comp = await getCompetition(db);
+  const standingsHidden = comp.leaderboardFrozenAt ? ('frozen' as const) : comp.config.leaderboard.participantVisibility === 'hidden' ? ('hidden' as const) : null;
   const phase = live.phase as 'question' | 'reveal' | 'leaderboard' | 'finished';
   const index: number = live.question_index;
   const q = questions[index]!;
@@ -256,6 +263,7 @@ async function liveState(ctx: Ctx, round: Round, teamId: string | null) {
 
   const here = rows.filter((r) => r.question_id === q.id && teams.some((t) => t.id === r.team_id));
   const mine = teamId ? here.find((r) => r.team_id === teamId) : null;
+  const own = teamId ? standings.find((s) => s.teamId === teamId) ?? null : null;
   const mark = teamId ? markLive([keyOf(q)], answers.get(teamId) ?? new Map()).breakdown[q.id]! : null;
   return {
     mode: 'live' as const,
@@ -276,8 +284,10 @@ async function liveState(ctx: Ctx, round: Round, teamId: string | null) {
         : null,
     selected: (mine?.selected as number[] | undefined) ?? null,
     result: phase !== 'question' && mark ? mark : null,
-    me: teamId ? standings.find((s) => s.teamId === teamId) ?? null : null,
-    standings: !teamId || phase === 'finished' ? standings : phase === 'leaderboard' ? standings.slice(0, 5) : [],
+    /** Why places are not shown; a team still sees its own points. */
+    standingsHidden,
+    me: own && standingsHidden ? { ...own, rank: null, moved: 0 } : own,
+    standings: standingsHidden ? [] : !teamId || phase === 'finished' ? standings : phase === 'leaderboard' ? standings.slice(0, 5) : [],
     teamCount: teams.length,
     joined: teams.filter((t) => t.status !== 'eligible').length,
     answered: here.length,
