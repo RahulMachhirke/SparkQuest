@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Download, UserMinus, UserPlus, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Download, Eye, EyeOff, UserMinus, UserPlus, X } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { useResource } from '../../lib/live';
 import { TeamAvatar } from '../../lib/avatars';
@@ -140,5 +140,33 @@ export function ReportButton({ r }: { r: any }) {
     <a className="btn" href={`/api/admin/rounds/${r.key}/live/report`} download data-tip="Download an Excel file: standings, every team’s answer to every question, and a summary per question">
       <Download /> Download results
     </a>
+  );
+}
+
+const PREVIEW_KEY = 'anvay-projector-preview';
+
+/** A small live copy of the projector screen in the corner of the admin page. Silent; Hide keeps it out of the way. */
+export function ProjectorPreview({ r }: { r: any }) {
+  const [open, setOpen] = useState(() => localStorage.getItem(PREVIEW_KEY) !== 'off');
+  const toggle = () => {
+    localStorage.setItem(PREVIEW_KEY, open ? 'off' : 'on');
+    setOpen(!open);
+  };
+  if (!open)
+    return (
+      <button type="button" className="btn proj-preview-show" onClick={toggle} data-tip="Show a small live copy of the projector screen">
+        <Eye /> Show preview
+      </button>
+    );
+  return (
+    <aside className="proj-preview" aria-label="Projector preview">
+      <div className="proj-preview-head">
+        <span className="xs">Projector preview · no sound</span>
+        <button type="button" className="btn sm ghost" onClick={toggle} data-tip="Hide the preview. The projector keeps running."><EyeOff /> Hide</button>
+      </div>
+      <div className="proj-preview-frame">
+        <iframe src={`/screen/${r.key}?preview`} title="Projector preview" tabIndex={-1} />
+      </div>
+    </aside>
   );
 }

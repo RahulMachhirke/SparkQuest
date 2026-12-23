@@ -34,6 +34,8 @@ export default function ProjectorPage() {
   const s = data?.live ?? null;
   const clock = useQuestionClock(s, reload);
   const lobby = !!data && (!s || ['draft', 'scheduled', 'ready'].includes(data.round.status));
+  // ?preview: the small copy on the admin page. Silent, no buttons, no clicks.
+  const preview = useMemo(() => new URLSearchParams(location.search).has('preview'), []);
   const [soundOn, setSoundOn] = useState(stage.enabled);
   const [unlocked, setUnlocked] = useState(false);
 
@@ -79,7 +81,7 @@ export default function ProjectorPage() {
     setSoundOn(!soundOn);
   };
   useEffect(() => {
-    document.title = 'ANVAY · Projector';
+    if (!preview) document.title = 'ANVAY · Projector';
   }, []);
 
   let body;
@@ -93,7 +95,7 @@ export default function ProjectorPage() {
     <div className="proj" data-theme="dark">
       {body}
       {s?.round.status === 'paused' && <div className="proj-paused"><Pause /> Paused</div>}
-      <Controls soundOn={soundOn} unlocked={unlocked} onTurnOn={turnOn} onToggle={toggle} />
+      {!preview && <Controls soundOn={soundOn} unlocked={unlocked} onTurnOn={turnOn} onToggle={toggle} />}
     </div>
   );
 }
@@ -252,6 +254,11 @@ function Controls({ soundOn, unlocked, onTurnOn, onToggle }: { soundOn: boolean;
       removeEventListener('keydown', key);
     };
   }, []);
+  // Hide the mouse pointer on the projector while it is not moving.
+  useEffect(() => {
+    document.body.classList.toggle('proj-idle', !shown);
+    return () => document.body.classList.remove('proj-idle');
+  }, [shown]);
   const full = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
   return (
     <div className={`proj-controls ${shown || !unlocked ? '' : 'hide'}`}>

@@ -23,7 +23,7 @@ import { forceReleaseLease, manualHandoff, relayStateFor, restoreRevision, setWo
 import { addAdjustment, buildLeaderboard, finalResults, podiumTies, publishFinalResults, recomputeRound, setFreeze, setScore, verifyScores, voidAdjustment } from '../services/scores.js';
 import { applyQualification, qualificationPreview } from '../services/qualification.js';
 import { finaliseQuiz, rapidProgress } from '../services/quiz.js';
-import { hostNext, isLive, liveForHost, liveReview, resetLive, tickLive } from '../services/live-quiz.js';
+import { hostNext, isLive, liveForHost, liveReview, resetLive, setAutoplay, tickLive } from '../services/live-quiz.js';
 import { writeXlsx } from '../lib/xlsx.js';
 import { roundRows } from '../services/round-board.js';
 import { marksSheet, publishMarks, saveMarks } from '../services/marks.js';
@@ -436,6 +436,14 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
     requireRole(req, 'admin');
     const { step } = parse(z.object({ step: z.number().int() }), req.body);
     await hostNext(ctx, req.params.key, step, actorOf(req));
+    return liveForHost(ctx, req.params.key);
+  });
+
+  /** Auto-play on or off: the game moves on by itself a few seconds after each answer and leaderboard. */
+  api.post<{ Params: { key: string } }>('/admin/rounds/:key/live/autoplay', async (req) => {
+    requireRole(req, 'admin');
+    const { on } = parse(z.object({ on: z.boolean() }), req.body);
+    await setAutoplay(ctx, req.params.key, on, actorOf(req));
     return liveForHost(ctx, req.params.key);
   });
 

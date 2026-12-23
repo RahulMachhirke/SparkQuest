@@ -24,6 +24,9 @@ latest work. The sections after it describe the earlier work by Arya and are kep
 - **Answer review** on the admin round page after the quiz: each question with its answer, how many got it right, and every team's answer and time. Each team sees **Your answers** under its final place. Not shown on the projector.
 - **Download results:** an Excel file (`GET /api/admin/rounds/:key/live/report`) with Standings, Answers and Questions sheets. Written by `server/src/lib/xlsx.ts`, so no extra package is needed.
 - **Lobby panel** on the admin round page, with **Remove** and **Add back** for each team. Removing marks the team's round entry as disqualified: its phone says the host removed it, and it leaves the round's leaderboard. Nothing is deleted.
+- **Auto-play** switch next to the host's Next button (off by default). When on, the answer and the top 10 each stay up 5 seconds (`AUTO_REVEAL_MS`, `AUTO_BOARD_MS` in `live-quiz.ts`), then the game moves on by itself, run by the worker's 1-second tick. Pause stops it; Next still works. Stored in `rounds.live_autoplay`; `quiz_live.phase_at` records when each screen began (migration `009_live_autoplay.sql`). Tests: `tests/integration/autoplay.test.ts`.
+- **Projector preview:** a small silent copy of the projector (`/screen/:key?preview`, in a frame) in the corner of the admin round page, with Hide / Show preview (remembered in the browser). The security headers now allow frames from the same site only (`frame-ancestors 'self'`, `X-Frame-Options: SAMEORIGIN`).
+- The mouse pointer is hidden on the projector while it is still. Run the laptop in **Extend** mode (Windows + P) so the projector shows only the projector window.
 - Tests: `tests/integration/projector.test.ts`. All tests pass locally. The two speed-point tests can fail when the laptop is very busy (see the Supabase note above); run on their own, they pass.
 
 ## 1. What ANVAY is

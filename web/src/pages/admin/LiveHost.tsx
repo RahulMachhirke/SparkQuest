@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Pause, Play } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
-import { useResource } from '../../lib/live';
+import { useNow, useResource } from '../../lib/live';
 import { ErrorState, Loading, useToast } from '../../components/ui';
 import { AnswerTiles, QuestionText, StandingsList, TimeBar, useQuestionClock, type LiveState } from '../../components/LiveQuiz';
 
@@ -11,6 +11,7 @@ export function LiveHost({ r, onEnded }: { r: any; onEnded: () => void }) {
   const [busy, setBusy] = useState(false);
   const { data: s, error, reload, setData } = useResource<LiveState>(`/api/admin/rounds/${r.key}/live`, { topics: (t) => t === 'quiz' || t === 'round' || t === 'staff' || t === 'leaderboard', pollMs: 4000 });
   const { leadSec, leftMs, leftSec, limitMs } = useQuestionClock(s, reload);
+  const now = useNow(250);
   if (!s) return <section className="panel">{error ? <ErrorState error={error} onRetry={reload} /> : <Loading />}</section>;
 
   const last = s.index + 1 >= s.total;
@@ -29,6 +30,18 @@ export function LiveHost({ r, onEnded }: { r: any; onEnded: () => void }) {
     }
   };
 
+  const autoplay = async () => {
+    setBusy(true);
+    try {
+      setData(await api.post<LiveState>(`/api/admin/rounds/${r.key}/live/autoplay`, { on: !s.autoplay }));
+    } catch (e) {
+      toast(errorMessage(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const autoIn = s.autoAt ? Math.max(0, Math.ceil((Date.parse(s.autoAt) - now) / 1000)) : null;
+
   return (
     <section className="panel">
       <div className="panel-head">
@@ -38,6 +51,17 @@ export function LiveHost({ r, onEnded }: { r: any; onEnded: () => void }) {
         </span>
         <div className="spacer" />
         {s.phase === 'question' && <strong className="num lq-left">{r.status === 'paused' ? 'Paused' : leadSec > 0 ? `Starts in ${leadSec}` : leftSec}</strong>}
+        {s.phase !== 'finished' && (
+          <button
+            className={`btn ${s.autoplay ? 'primary' : ''}`}
+            onClick={autoplay}
+            disabled={busy}
+            data-tip={s.autoplay ? 'Auto-play is on: the answer and the top 10 each stay up 5 seconds, then the game moves on by itself. Click to turn it off.' : 'Turn on auto-play: after each answer and top 10 the game moves on by itself after 5 seconds. You can still click Next any time.'}
+          >
+            {s.autoplay ? <Pause /> : <Play />} Auto-play {s.autoplay ? 'on' : 'off'}
+            {autoIn !== null && <span className="num"> · {autoIn}s</span>}
+          </button>
+        )}
         {label && <button data-tip={{ question: 'Stop answers now and show the right one', reveal: last ? 'End the quiz and show the final standings' : 'Show the standings on every screen', leaderboard: 'Open the next question on every screen', finished: '' }[s.phase]} className="btn accent lg" onClick={next} disabled={busy || r.status !== 'live'}>{label} <ArrowRight /></button>}
       </div>
       <div className="panel-body stack" style={{ gap: 14 }}>

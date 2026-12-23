@@ -1,6 +1,6 @@
 import type { Ctx } from '../context.js';
 import type { Db, Tx } from '../lib/db.js';
-import { audit, type Actor } from '../lib/audit.js';
+import { audit, SYSTEM_ACTOR, type Actor } from '../lib/audit.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { LIVE_POINTS, markLive, type LiveAnswer, type LiveQuestionKey } from '../domain/scoring.js';
 import { getRound, populateEntries, requireParticipantAccess, roundPublicView, transitionRound, type Round } from './rounds.js';
@@ -49,17 +49,17 @@ async function openQuestion(ctx: Ctx, tx: Tx, round: Round, index: number) {
   const opens = new Date(ctx.clock.now().getTime() + LEAD_MS);
   const closes = new Date(opens.getTime() + q.time_limit_sec * 1000);
   await tx`
-    insert into quiz_live (round_id, phase, question_index, question_id, opens_at, closes_at)
-    values (${round.id}, 'question', ${index}, ${q.id}, ${opens}, ${closes})
+    insert into quiz_live (round_id, phase, question_index, question_id, opens_at, closes_at, phase_at)
+    values (${round.id}, 'question', ${index}, ${q.id}, ${opens}, ${closes}, ${ctx.clock.now()})
     on conflict (round_id) do update set phase = 'question', question_index = excluded.question_index, question_id = excluded.question_id,
-      opens_at = excluded.opens_at, closes_at = excluded.closes_at, paused_left = null, step = quiz_live.step + 1, updated_at = now()`;
+      opens_at = excluded.opens_at, closes_at = excluded.closes_at, paused_left = null, step = quiz_live.step + 1, updated_at = now(), phase_at = excluded.phase_at`;
   await ctx.bus.publish(tx, 'quiz');
 }
 
 /** Round hooks: starting the round opens question 1; ending it, for any reason, ends the game. */
 export const startLive = (ctx: Ctx, tx: Tx, round: Round) => openQuestion(ctx, tx, round, 0);
 export async function finishLive(ctx: Ctx, tx: Tx, round: Round) {
-  await tx`update quiz_live set phase = 'finished', step = step + 1, updated_at = now() where round_id = ${round.id}`;
+  await tx`update quiz_live set phase = 'finished', step = step + 1, updated_at = now(), phase_at = ${ctx.clock.now()} where round_id = ${round.id}`;
   await ctx.bus.publish(tx, 'quiz');
 }
 
@@ -67,10 +67,42 @@ export async function finishLive(ctx: Ctx, tx: Tx, round: Round) {
 export async function tickLive(ctx: Ctx) {
   const deadline = new Date(ctx.clock.now().getTime() - LIVE_GRACE_MS);
   const closed = await ctx.sql`
-    update quiz_live l set phase = 'reveal', step = step + 1, updated_at = now()
+    update quiz_live l set phase = 'reveal', step = step + 1, updated_at = now(), phase_at = ${ctx.clock.now()}
     from rounds r where r.id = l.round_id and r.status = 'live' and l.phase = 'question' and l.closes_at <= ${deadline}
     returning l.round_id`;
   if (closed.length) await ctx.bus.publish(ctx.sql, 'quiz');
+  await autoAdvance(ctx);
+}
+
+/** Auto-play: how long the answer, then the leaderboard, stay up before the game moves on by itself. */
+export const AUTO_REVEAL_MS = 5000;
+export const AUTO_BOARD_MS = 5000;
+const autoDelay = (phase: string) => (phase === 'reveal' ? AUTO_REVEAL_MS : phase === 'leaderboard' ? AUTO_BOARD_MS : null);
+
+async function autoAdvance(ctx: Ctx) {
+  const now = ctx.clock.now().getTime();
+  const due = await ctx.sql`
+    select r.key, l.step from quiz_live l join rounds r on r.id = l.round_id
+    where r.status = 'live' and r.live_autoplay and l.phase_at is not null
+      and ((l.phase = 'reveal' and l.phase_at <= ${new Date(now - AUTO_REVEAL_MS)}) or (l.phase = 'leaderboard' and l.phase_at <= ${new Date(now - AUTO_BOARD_MS)}))`;
+  for (const d of due) {
+    // Several callers may tick at once; the step check lets only one move the game.
+    await hostNext(ctx, d.key, d.step, SYSTEM_ACTOR).catch((e) => {
+      if (e?.status !== 409) ctx.log.warn({ err: e?.message }, 'auto-play could not move on');
+    });
+  }
+}
+
+/** Turn auto-play on or off. The current screen gets its full time again, so nothing jumps. */
+export async function setAutoplay(ctx: Ctx, key: string, on: boolean, actor: Actor) {
+  await ctx.sql.begin(async (tx) => {
+    const round = await getRound(tx, key, true);
+    if (!isLive(round)) throw badRequest('This round is not a live quiz');
+    await tx`update rounds set live_autoplay = ${on}, updated_at = now() where id = ${round.id}`;
+    await tx`update quiz_live set phase_at = ${ctx.clock.now()} where round_id = ${round.id} and phase in ('reveal', 'leaderboard')`;
+    await audit(tx, actor, on ? 'quiz.autoplay_on' : 'quiz.autoplay_off', 'round', key);
+    await ctx.bus.publish(tx, 'quiz');
+  });
 }
 
 /**
@@ -82,7 +114,7 @@ const closedEarly = (ctx: Ctx) => new Date(ctx.clock.now().getTime() - LIVE_GRAC
 /** Close the question early once every team that has joined the game has answered it. */
 async function closeIfAllAnswered(ctx: Ctx, round: Round, questionId: string) {
   const closed = await ctx.sql`
-    update quiz_live l set phase = 'reveal', step = step + 1, updated_at = now(), closes_at = least(l.closes_at, ${closedEarly(ctx)})
+    update quiz_live l set phase = 'reveal', step = step + 1, updated_at = now(), phase_at = ${ctx.clock.now()}, closes_at = least(l.closes_at, ${closedEarly(ctx)})
     where l.round_id = ${round.id} and l.phase = 'question' and l.question_id = ${questionId}
       and not exists (
         select 1 from round_entries e join teams t on t.id = e.team_id and t.status = 'verified' where e.round_id = l.round_id and e.status = 'started'
@@ -107,8 +139,8 @@ export async function hostNext(ctx: Ctx, key: string, step: number, actor: Actor
     }
     const [{ n }] = await tx`select count(*)::int n from questions where round_id = ${round.id} and active`;
     if (live.phase === 'reveal' && live.question_index + 1 >= n) return true;
-    if (live.phase === 'question') await tx`update quiz_live set phase = 'reveal', step = step + 1, updated_at = now(), closes_at = least(closes_at, ${closedEarly(ctx)}) where round_id = ${round.id}`;
-    else await tx`update quiz_live set phase = 'leaderboard', step = step + 1, updated_at = now() where round_id = ${round.id}`;
+    if (live.phase === 'question') await tx`update quiz_live set phase = 'reveal', step = step + 1, updated_at = now(), phase_at = ${ctx.clock.now()}, closes_at = least(closes_at, ${closedEarly(ctx)}) where round_id = ${round.id}`;
+    else await tx`update quiz_live set phase = 'leaderboard', step = step + 1, updated_at = now(), phase_at = ${ctx.clock.now()} where round_id = ${round.id}`;
     await ctx.bus.publish(tx, 'quiz');
     return false;
   });
@@ -237,7 +269,7 @@ export async function liveStandings(db: Db, round: Round) {
 
 async function liveState(ctx: Ctx, round: Round, teamId: string | null) {
   const db = ctx.sql;
-  const [live] = await db`select *, (extract(epoch from paused_left) * 1000)::int paused_left_ms from quiz_live where round_id = ${round.id}`;
+  const [live] = await db`select l.*, r.live_autoplay, (extract(epoch from l.paused_left) * 1000)::int paused_left_ms from quiz_live l join rounds r on r.id = l.round_id where l.round_id = ${round.id}`;
   if (!live) throw notFound('The quiz has not started');
   const questions = await activeQuestions(db, round);
   const rows = await db`select * from quiz_answers where round_id = ${round.id}`;
@@ -270,6 +302,9 @@ async function liveState(ctx: Ctx, round: Round, teamId: string | null) {
     opensAt: live.opens_at.toISOString() as string,
     closesAt: live.closes_at.toISOString() as string,
     pausedLeftMs: live.paused_left_ms as number | null,
+    autoplay: live.live_autoplay as boolean,
+    /** When auto-play will move the game on next (null when it will not). */
+    autoAt: live.live_autoplay && live.phase_at && autoDelay(phase) !== null && round.status === 'live' ? new Date(live.phase_at.getTime() + autoDelay(phase)!).toISOString() : null,
     question: { id: q.id, type: q.type, category: q.category, prompt: q.prompt, code: q.code, options: q.options as string[], timeLimitSec: q.time_limit_sec },
     reveal:
       phase === 'reveal' || phase === 'leaderboard'

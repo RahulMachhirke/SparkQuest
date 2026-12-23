@@ -267,6 +267,8 @@ export async function transitionRound(ctx: Ctx, key: string, action: RoundAction
         if (hosted) {
           await tx`update quiz_live set opens_at = ${now}::timestamptz + paused_left - (closes_at - opens_at), closes_at = ${now}::timestamptz + paused_left, paused_left = null, step = step + 1
                    where round_id = ${r.id} and paused_left is not null`;
+          // Auto-play: an answer or leaderboard on screen at the pause gets its full time again.
+          await tx`update quiz_live set phase_at = ${now} where round_id = ${r.id} and phase in ('reveal', 'leaderboard')`;
         }
         if (r.kind === 'quiz') {
           await tx`update quiz_answers set served_at = ${now}::timestamptz - make_interval(secs => paused_elapsed_ms / 1000.0), paused_elapsed_ms = null

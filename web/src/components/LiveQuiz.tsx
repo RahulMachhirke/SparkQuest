@@ -27,6 +27,8 @@ export interface LiveState {
   opensAt: string;
   closesAt: string;
   pausedLeftMs: number | null;
+  autoplay: boolean;
+  autoAt: string | null;
   question: { id: string; type: 'single' | 'multiple'; category: string; prompt: string; code: string | null; options: string[]; timeLimitSec: number };
   reveal: { correct: number[]; explanation: string | null; counts: number[] } | null;
   selected: number[] | null;
