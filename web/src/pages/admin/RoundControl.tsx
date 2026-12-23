@@ -8,6 +8,7 @@ import { LANG_LABEL, clock, time } from '../../lib/format';
 import { QuestionBank, QuizConfig, QuizMonitor } from './QuizAdmin';
 import { Fold, MoreMenu } from '../../components/Tips';
 import { LiveHost } from './LiveHost';
+import { AnswerReview, LobbyPanel } from './LiveExtras';
 import { PaperMarks } from './PaperMarks';
 
 const ACTION: Record<string, { label: string; tip: string; confirm?: string; danger?: boolean }> = {
@@ -122,6 +123,8 @@ export default function RoundControl() {
 
       {r.kind === 'code' && <CodeConfig r={r} onSaved={reload} />}
       {hosted && running && <LiveHost r={r} onEnded={reload} />}
+      {hosted && r.startedAt && !running && <AnswerReview r={r} />}
+      {hosted && ['ready', 'live', 'paused'].includes(r.status) && <LobbyPanel r={r} />}
       {r.kind === 'quiz' && !(hosted && running) && !r.config.confirmed && <QuizConfig r={r} onSaved={reload} />}
       {r.kind === 'quiz' && !(hosted && running) && <QuizMonitor r={r} />}
       {/* Hidden while hosting: it lists the answers, and this screen may be on a projector. */}

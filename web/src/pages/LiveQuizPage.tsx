@@ -22,7 +22,8 @@ export default function LiveQuizPage({ round }: { round: any }) {
   const clock = useQuestionClock(s, reload);
   // Tell the projector this team is in the lobby.
   useEffect(() => {
-    if (waiting && round.status === 'ready') void api.post(`/api/rounds/${round.key}/lobby`, {}).catch(() => {});
+    if (!waiting || round.status !== 'ready') return;
+    void api.post(`/api/rounds/${round.key}/lobby`, {}).catch(() => {});
   }, [waiting, round.status, round.key]);
 
   // One sound per change of phase, not per refresh.
@@ -215,6 +216,24 @@ function Finished({ s, me }: { s: LiveState; me?: string }) {
         <h2>Round {s.round.seq} leaderboard</h2>
         <StandingsList rows={s.standings.map((r) => ({ ...r, moved: 0 }))} me={me} />
       </section>
+      {!!s.review?.length && (
+        <section className="panel lq-board">
+          <h2>Your answers</h2>
+          <ol className="my-review">
+            {s.review.map((q) => (
+              <li key={q.index} className={q.outcome}>
+                <span className="my-review-mark">{q.outcome === 'correct' ? <Check /> : q.outcome === 'wrong' ? <X /> : <Clock />}</span>
+                <div className="grow">
+                  <strong>{q.index + 1}. {q.prompt}</strong>
+                  <p className="small"><span className="muted">You:</span> {q.selected ? q.selected.map((i) => q.options[i]).join(', ') : 'No answer'}</p>
+                  {q.outcome !== 'correct' && <p className="small"><span className="muted">Answer:</span> {q.correct.map((i) => q.options[i]).join(', ')}</p>}
+                </div>
+                <strong className="num">+{q.points}</strong>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       <div className="row center"><Link className="btn primary" to="/app">Back to rounds <ArrowRight /></Link></div>
     </main>
   );

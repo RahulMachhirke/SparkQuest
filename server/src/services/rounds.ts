@@ -149,7 +149,8 @@ export async function requireParticipantAccess(db: Db, key: string, teamId: stri
   const round = await getRound(db, key);
   if (!round.enabled) throw notFound('Round not found');
   const entry = await getEntry(db, round.id, teamId);
-  if (!entry || entry.status === 'disqualified') throw forbidden('Your team is not entered in this round');
+  if (!entry) throw forbidden('Your team is not entered in this round');
+  if (entry.status === 'disqualified') throw forbidden('The host removed your team from this round. Talk to the organisers if this is a mistake.');
   if (!opts.allowBeforeLive && !contentVisible(round.status)) throw forbidden('This round has not started yet');
   return { round, entry };
 }

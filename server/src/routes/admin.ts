@@ -23,7 +23,8 @@ import { forceReleaseLease, manualHandoff, relayStateFor, restoreRevision, setWo
 import { addAdjustment, buildLeaderboard, finalResults, podiumTies, publishFinalResults, recomputeRound, setFreeze, setScore, verifyScores, voidAdjustment } from '../services/scores.js';
 import { applyQualification, qualificationPreview } from '../services/qualification.js';
 import { finaliseQuiz, rapidProgress } from '../services/quiz.js';
-import { hostNext, isLive, liveForHost, resetLive, tickLive } from '../services/live-quiz.js';
+import { hostNext, isLive, liveForHost, liveReview, resetLive, tickLive } from '../services/live-quiz.js';
+import { writeXlsx } from '../lib/xlsx.js';
 import { roundRows } from '../services/round-board.js';
 import { marksSheet, publishMarks, saveMarks } from '../services/marks.js';
 
@@ -328,6 +329,8 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
       if (body.reinstate?.length) await tx`update round_entries set status = 'eligible', note = ${body.note ?? null} where round_id = ${r.id} and team_id in ${tx(body.reinstate)} and status = 'disqualified'`;
       await audit(tx, actor, 'round.entries', 'round', r.key, body);
       await ctx.bus.publish(tx, 'round');
+      if (body.disqualify?.length || body.reinstate?.length) for (const topic of ['quiz', 'leaderboard', 'staff']) await ctx.bus.publish(tx, topic);
+      for (const id of [...(body.disqualify ?? []), ...(body.reinstate ?? [])]) await ctx.bus.publish(tx, `team:${id}`);
       return { ok: true, populated };
     });
   });
@@ -362,14 +365,73 @@ export async function adminRoutes(api: FastifyInstance, ctx: Ctx) {
     const teams = await ctx.sql`
       select t.id, t.code, t.name, t.avatar, e.lobby_at from round_entries e join teams t on t.id = e.team_id
       where e.round_id = ${round.id} and e.status <> 'disqualified' and t.status = 'verified' order by e.lobby_at nulls last, t.code`;
+    const removed = await ctx.sql`
+      select t.id, t.code, t.name, t.avatar from round_entries e join teams t on t.id = e.team_id
+      where e.round_id = ${round.id} and e.status = 'disqualified' order by t.code`;
     const [started] = await ctx.sql`select 1 from quiz_live where round_id = ${round.id}`;
     return {
       round: roundPublicView(round, ctx.clock.now()),
+      url: `${ctx.env.PUBLIC_ORIGIN.replace(/\/$/, '')}/login`,
       address: ctx.env.PUBLIC_ORIGIN.replace(/^https?:\/\//, '').replace(/\/$/, ''),
       teams: teams.map((t) => ({ teamId: t.id, code: t.code, name: t.name, avatar: t.avatar, joined: !!t.lobby_at || round.status === 'live' })),
+      removed: removed.map((t) => ({ teamId: t.id, code: t.code, name: t.name, avatar: t.avatar })),
       live: started ? await liveForHost(ctx, req.params.key) : null,
     };
   });
+  /** Each closed question with its answer and how every team answered. */
+  api.get<{ Params: { key: string } }>('/admin/rounds/:key/live/review', async (req) => {
+    requireRole(req, 'admin');
+    await tickLive(ctx);
+    const round = await getRound(ctx.sql, req.params.key);
+    if (!isLive(round)) throw badRequest('This round is not a live quiz');
+    return liveReview(ctx.sql, round);
+  });
+
+  /** The same as an Excel file: standings, every answer, and a summary per question. */
+  api.get<{ Params: { key: string } }>('/admin/rounds/:key/live/report', async (req, reply) => {
+    requireRole(req, 'admin');
+    await tickLive(ctx);
+    const round = await getRound(ctx.sql, req.params.key);
+    if (!isLive(round)) throw badRequest('This round is not a live quiz');
+    const r = await liveReview(ctx.sql, round);
+    const colleges = new Map((await ctx.sql`select id, college from teams`).map((t) => [t.id, t.college as string]));
+    const letter = (o: number) => String.fromCharCode(65 + o);
+    const pick = (opts: string[], sel: number[] | null) => (sel?.length ? sel.map((o) => `${letter(o)}. ${opts[o] ?? ''}`).join('; ') : '');
+    const sec = (ms: number | null) => (ms === null ? null : Math.round(ms / 10) / 100);
+    const file = writeXlsx([
+      {
+        name: 'Standings',
+        widths: [7, 10, 26, 30, 16, 14, 10, 10, 16],
+        rows: [
+          ['Rank', 'Team code', 'Team', 'College', 'Quiz points', 'Admin change', 'Total', 'Correct', 'Answer time (s)'],
+          ...r.standings.map((s) => [s.rank, s.code, s.name, colleges.get(s.teamId) ?? '', s.earned, s.adjustment || null, s.score, s.correct, sec(s.timeTakenMs)]),
+        ],
+      },
+      {
+        name: 'Answers',
+        widths: [6, 50, 10, 26, 34, 10, 10, 9],
+        rows: [
+          ['Q', 'Question', 'Team code', 'Team', 'Answer', 'Result', 'Seconds', 'Points'],
+          ...r.questions.flatMap((q) => q.teams.map((t) => [q.index + 1, q.prompt, t.code, t.name, pick(q.options, t.selected), t.outcome === 'correct' ? 'Right' : t.outcome === 'wrong' ? 'Wrong' : 'No answer', sec(t.ms), t.points])),
+        ],
+      },
+      {
+        name: 'Questions',
+        widths: [6, 50, 16, 34, 12, 12, 20, 14],
+        rows: [
+          ['Q', 'Question', 'Type', 'Correct answer', 'Got it right', 'Answered', '% of all teams right', 'Avg seconds'],
+          ...r.questions.map((q) => [q.index + 1, q.prompt, q.type === 'multiple' ? 'Choose all' : 'Choose one', pick(q.options, q.correct), q.correctCount, q.answered, q.teamCount ? Math.round((q.correctCount / q.teamCount) * 100) : 0, sec(q.avgMs)]),
+        ],
+      },
+    ]);
+    const name = `ANVAY Round ${round.seq} Results.xlsx`;
+    return reply
+      .header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('content-disposition', `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`)
+      .header('cache-control', 'no-store')
+      .send(file);
+  });
+
   api.post<{ Params: { key: string } }>('/admin/rounds/:key/live/next', async (req) => {
     requireRole(req, 'admin');
     const { step } = parse(z.object({ step: z.number().int() }), req.body);

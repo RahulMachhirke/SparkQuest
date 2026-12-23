@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import { useParams } from 'react-router';
 import confetti from 'canvas-confetti';
-import { Check, Maximize, Pause, Users } from 'lucide-react';
+import { Check, Maximize, Pause, Users, Volume2, VolumeX } from 'lucide-react';
+import { stage } from '../lib/stage-sound';
 import { useResource } from '../lib/live';
 import { TeamAvatar } from '../lib/avatars';
 import { ErrorState, Loading } from '../components/ui';
@@ -10,6 +12,7 @@ import { useQuestionClock, type LiveState, type Standing } from '../components/L
 interface Screen {
   round: { key: string; seq: number; title: string; status: string };
   address: string;
+  url: string;
   teams: { teamId: string; code: string; name: string; avatar: string | null; joined: boolean }[];
   live: LiveState | null;
 }
@@ -30,14 +33,59 @@ export default function ProjectorPage() {
   const { data, error, reload } = useResource<Screen>(`/api/admin/rounds/${key}/screen`, { topics: (t) => t === 'quiz' || t === 'round' || t === 'staff' || t === 'leaderboard', pollMs: 3000 });
   const s = data?.live ?? null;
   const clock = useQuestionClock(s, reload);
+  const lobby = !!data && (!s || ['draft', 'scheduled', 'ready'].includes(data.round.status));
+  const [soundOn, setSoundOn] = useState(stage.enabled);
+  const [unlocked, setUnlocked] = useState(false);
+
+  // One sound per change of screen, never on the first load.
+  const scene = !data ? '' : lobby ? 'lobby' : `${s!.index}:${s!.phase}`;
+  const heard = useRef('');
+  const [cheerAt, setCheerAt] = useState(0);
+  useEffect(() => {
+    if (!scene || !unlocked) return;
+    if (scene === 'lobby' && soundOn) stage.startMusic();
+    else stage.stopMusic();
+    const before = heard.current;
+    heard.current = scene;
+    if (!before || before === scene) return;
+    const phase = s?.phase;
+    if (phase === 'reveal') {
+      stage.gong();
+      setTimeout(() => stage.tada(), 700);
+    } else if (phase === 'leaderboard') stage.whoosh();
+    else if (phase === 'finished') setCheerAt(Date.now() + stage.drumrollAndCheer() * 1000);
+  }, [scene, unlocked, soundOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => stage.stopMusic(), []);
+
+  // Countdown beats while answers are open; twice a second for the last five.
+  const beatAt = useRef(-1);
+  const counting = s?.phase === 'question' && clock.leadSec === 0 && clock.leftMs > 0 && s.round.status === 'live';
+  useEffect(() => {
+    if (!counting || !unlocked || beatAt.current === clock.leftSec) return;
+    beatAt.current = clock.leftSec;
+    stage.beat(clock.leftSec <= 5);
+  }, [counting, clock.leftSec, unlocked]);
+
+  const turnOn = async () => {
+    stage.setEnabled(true);
+    setSoundOn(true);
+    if (await stage.unlock()) {
+      heard.current = scene;
+      setUnlocked(true);
+    }
+  };
+  const toggle = () => {
+    stage.setEnabled(!soundOn);
+    setSoundOn(!soundOn);
+  };
   useEffect(() => {
     document.title = 'ANVAY · Projector';
   }, []);
 
   let body;
   if (!data) body = error ? <ErrorState error={error} onRetry={reload} /> : <Loading />;
-  else if (!s || ['draft', 'scheduled', 'ready'].includes(data.round.status)) body = <Lobby d={data} />;
-  else if (s.phase === 'finished') body = <Podium s={s} />;
+  else if (lobby || !s) body = <Lobby d={data} />;
+  else if (s.phase === 'finished') body = <Podium s={s} cheerAt={cheerAt} />;
   else if (s.phase === 'leaderboard') body = <Board s={s} />;
   else body = <QuestionView s={s} clock={clock} />;
 
@@ -45,7 +93,7 @@ export default function ProjectorPage() {
     <div className="proj" data-theme="dark">
       {body}
       {s?.round.status === 'paused' && <div className="proj-paused"><Pause /> Paused</div>}
-      <FullScreenHint />
+      <Controls soundOn={soundOn} unlocked={unlocked} onTurnOn={turnOn} onToggle={toggle} />
     </div>
   );
 }
@@ -57,9 +105,12 @@ function Lobby({ d }: { d: Screen }) {
       <p className="proj-kicker">ANVAY · Round {d.round.seq}</p>
       <h1>{d.round.title}</h1>
       <div className="proj-join">
-        <span>Open on your phone or laptop</span>
-        <strong className="mono">{d.address}</strong>
-        <span>Sign in with your team login, then tap <b>Rapid Fire → Wait here</b></span>
+        <Qr text={d.url} />
+        <div className="proj-join-text">
+          <span>Scan, or open on your phone or laptop</span>
+          <strong className="mono">{d.address}</strong>
+          <span>Sign in with your team login, then tap <b>{d.round.title} → Wait here</b></span>
+        </div>
       </div>
       <p className="proj-count"><Users /> <strong className="num">{joined.length}</strong> of {d.teams.length} teams ready</p>
       <ul className="proj-teams">
@@ -133,14 +184,15 @@ function Board({ s }: { s: LiveState }) {
   );
 }
 
-function Podium({ s }: { s: LiveState }) {
+function Podium({ s, cheerAt }: { s: LiveState; cheerAt: number }) {
   const top = s.standings.slice(0, 3);
   const fired = useRef(false);
   useEffect(() => {
     if (fired.current || !top.length) return;
     fired.current = true;
-    void confetti({ particleCount: 220, spread: 100, origin: { y: 0.55 }, colors: ['#ea580c', '#f59e0b', '#fbbf24', '#ffffff'], disableForReducedMotion: true });
-  }, [top.length]);
+    // With sound on, the confetti waits for the end of the drumroll.
+    setTimeout(() => void confetti({ particleCount: 220, spread: 100, origin: { y: 0.55 }, colors: ['#ea580c', '#f59e0b', '#fbbf24', '#ffffff'], disableForReducedMotion: true }), Math.max(0, cheerAt - Date.now()));
+  }, [top.length, cheerAt]);
   // Second, first, third, as on a podium.
   const order = [top[1], top[0], top[2]].filter(Boolean) as Standing[];
   return (
@@ -162,8 +214,27 @@ function Podium({ s }: { s: LiveState }) {
   );
 }
 
-/** A full-screen button that hides itself while the mouse is still. F also toggles full screen. */
-function FullScreenHint() {
+/** The QR code for the sign-in page, drawn as one SVG path. Made in the browser; nothing is sent anywhere. */
+function Qr({ text }: { text: string }) {
+  const { size, d } = useMemo(() => {
+    const m = QRCode.create(text, { errorCorrectionLevel: 'M' }).modules;
+    let path = '';
+    for (let y = 0; y < m.size; y++) for (let x = 0; x < m.size; x++) if (m.get(y, x)) path += `M${x + 4} ${y + 4}h1v1h-1z`;
+    return { size: m.size + 8, d: path };
+  }, [text]);
+  return (
+    <svg className="proj-qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`QR code for ${text}`} shapeRendering="crispEdges">
+      <rect width={size} height={size} fill="#fff" />
+      <path d={d} fill="#000" />
+    </svg>
+  );
+}
+
+/**
+ * Bottom-right buttons: sound and full screen. They fade while the mouse is still. Browsers need
+ * one click before a page may play sound, so that button stays until it is clicked.
+ */
+function Controls({ soundOn, unlocked, onTurnOn, onToggle }: { soundOn: boolean; unlocked: boolean; onTurnOn: () => void; onToggle: () => void }) {
   const [shown, setShown] = useState(true);
   useEffect(() => {
     let t = setTimeout(() => setShown(false), 4000);
@@ -172,7 +243,7 @@ function FullScreenHint() {
       clearTimeout(t);
       t = setTimeout(() => setShown(false), 2500);
     };
-    const key = (e: KeyboardEvent) => e.key.toLowerCase() === 'f' && toggle();
+    const key = (e: KeyboardEvent) => e.key.toLowerCase() === 'f' && full();
     addEventListener('mousemove', move);
     addEventListener('keydown', key);
     return () => {
@@ -181,10 +252,15 @@ function FullScreenHint() {
       removeEventListener('keydown', key);
     };
   }, []);
-  const toggle = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+  const full = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
   return (
-    <button type="button" className={`proj-fs ${shown ? '' : 'hide'}`} onClick={toggle} data-tip="Fill the whole screen (or press F)">
-      <Maximize /> Full screen
-    </button>
+    <div className={`proj-controls ${shown || !unlocked ? '' : 'hide'}`}>
+      {!unlocked ? (
+        <button type="button" className="proj-fs attn" onClick={onTurnOn} data-tip="Browsers play sound only after a click on the page"><Volume2 /> Click to turn on sound</button>
+      ) : (
+        <button type="button" className="proj-fs" onClick={onToggle} data-tip={soundOn ? 'Mute the projector' : 'Turn the projector sound on'} aria-label={soundOn ? 'Mute' : 'Sound on'}>{soundOn ? <Volume2 /> : <VolumeX />}</button>
+      )}
+      <button type="button" className="proj-fs" onClick={full} data-tip="Fill the whole screen (or press F)"><Maximize /> Full screen</button>
+    </div>
   );
 }

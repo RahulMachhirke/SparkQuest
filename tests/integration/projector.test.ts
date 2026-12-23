@@ -68,6 +68,41 @@ describe('projector screen', () => {
     expect((await t[0]!.get('/api/leaderboard')).body.rows[0]).toMatchObject({ avatar: 'rocket:2' });
   });
 
+  it('lets the admin remove a team and add it back', async () => {
+    const id = h.teams[2]!.id;
+    expect((await admin.post('/api/admin/rounds/r1/entries', { disqualify: [id] })).status).toBe(200);
+    const blocked = await t[2]!.get('/api/rounds/r1');
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error.message).toMatch(/host removed your team/);
+    let s = await screen();
+    expect(s.removed.map((x: any) => x.teamId)).toEqual([id]);
+    expect(s.teams.some((x: any) => x.teamId === id)).toBe(false);
+    expect(s.live.standings.some((x: any) => x.teamId === id)).toBe(false);
+    expect((await admin.post('/api/admin/rounds/r1/entries', { reinstate: [id] })).status).toBe(200);
+    expect((await t[2]!.get('/api/rounds/r1')).status).toBe(200);
+    s = await screen();
+    expect(s.removed).toEqual([]);
+  });
+
+  it('shows the answer review, each team its own answers, and a results file at the end', async () => {
+    await admin.post('/api/admin/rounds/r1/live/next', { step: (await screen()).live.step });
+    expect((await screen()).live.phase).toBe('finished');
+    const review = (await admin.get('/api/admin/rounds/r1/live/review')).body;
+    expect(review.finished).toBe(true);
+    expect(review.questions).toHaveLength(1);
+    expect(review.questions[0]).toMatchObject({ correct: [1], answered: 1, correctCount: 1, teamCount: 3, counts: [0, 1] });
+    expect(review.questions[0].teams[0]).toMatchObject({ code: h.teams[0]!.code, selected: [1], outcome: 'correct' });
+    expect((await t[0]!.get('/api/admin/rounds/r1/live/review')).status).toBe(403);
+
+    const mine = (await t[0]!.get('/api/rounds/r1/quiz')).body.review;
+    expect(mine).toEqual([expect.objectContaining({ prompt: 'One?', selected: [1], correct: [1], outcome: 'correct' })]);
+    expect((await t[1]!.get('/api/rounds/r1/quiz')).body.review[0]).toMatchObject({ selected: null, outcome: 'unanswered', points: 0 });
+
+    const rep = await admin.get('/api/admin/rounds/r1/live/report');
+    expect(rep.status).toBe(200);
+    expect((await t[0]!.get('/api/admin/rounds/r1/live/report')).status).toBe(403);
+  });
+
   it('empties the lobby on reset', async () => {
     await admin.post('/api/admin/rounds/r1/live/next', { step: (await screen()).live.step });
     const r = (await admin.get('/api/admin/rounds/r1')).body;

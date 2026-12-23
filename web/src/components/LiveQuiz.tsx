@@ -36,6 +36,7 @@ export interface LiveState {
   teamCount: number;
   joined: number;
   answered: number;
+  review?: { index: number; prompt: string; type: string; options: string[]; correct: number[]; selected: number[] | null; outcome: 'correct' | 'wrong' | 'unanswered'; points: number }[] | null;
 }
 
 /** Shared question clock, from server time. Reloads once the question must have closed. */

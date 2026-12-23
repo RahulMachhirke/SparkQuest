@@ -858,3 +858,41 @@ pre.block.err-block { background: var(--err-bg); border-color: color-mix(in srgb
 .proj-fs.hide { opacity: 0; pointer-events: none; }
 .proj-fs svg { width: 16px; height: 16px; }
 @media (prefers-reduced-motion: reduce) { .proj-teams li, .proj-list li { animation: none; } .proj-tile { transition: none; } }
+.proj-join { flex-direction: row; align-items: center; gap: 1.6em; text-align: left; }
+.proj-join-text { display: flex; flex-direction: column; gap: .4em; }
+.proj-qr { width: 22vh; height: 22vh; flex: none; border-radius: 12px; }
+.proj-controls { position: fixed; right: 18px; bottom: 18px; display: flex; gap: 8px; transition: opacity .4s; }
+.proj-controls.hide { opacity: 0; pointer-events: none; }
+.proj-controls .proj-fs { position: static; }
+.proj-fs.attn { background: #ea580c; border-color: #ea580c; animation: proj-pulse 2s ease-in-out infinite; }
+@keyframes proj-pulse { 50% { box-shadow: 0 0 0 8px rgb(234 88 12 / 25%); } }
+@media (prefers-reduced-motion: reduce) { .proj-fs.attn { animation: none; } }
+
+/* Lobby list and answer review (admin) */
+.lobby-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lobby-list li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-2); }
+.review-list { list-style: none; margin: 0; padding: 0 var(--s4) var(--s4); display: grid; gap: 6px; }
+.review-list > li { border: 1px solid var(--line); border-radius: var(--r-2); }
+.review-list > li.open { border-color: var(--line-strong, var(--ink-3)); }
+.review-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.review-head > svg { width: 16px; height: 16px; flex: none; color: var(--ink-3); }
+.review-head .chip { margin-left: 6px; }
+.review-n { width: 22px; font-weight: 700; color: var(--ink-3); }
+.review-bar { width: 120px; height: 8px; flex: none; border-radius: 99px; background: var(--line); overflow: hidden; }
+.review-bar span { display: block; height: 100%; background: var(--ok); }
+.review-bar span.mid { background: #d97706; } .review-bar span.low { background: var(--err); }
+.review-pct { width: 86px; text-align: right; }
+.review-body { padding: 0 12px 12px; display: grid; gap: 10px; }
+.review-opts { display: flex; flex-wrap: wrap; gap: 8px; font-size: var(--fs-sm); }
+.review-opts > span { padding: 3px 10px; border-radius: 99px; background: var(--surface-2, var(--line)); }
+.review-opts > span.right { background: var(--ok-bg); color: var(--ok); font-weight: 650; }
+.review-body td svg { width: 14px; height: 14px; vertical-align: -2px; }
+/* A team's own answers at the end (phone) */
+.my-review { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.my-review li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-2); }
+.my-review p { margin: 2px 0 0; }
+.my-review-mark { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 50%; background: var(--err-bg); color: var(--err); }
+.my-review li.correct .my-review-mark { background: var(--ok-bg); color: var(--ok); }
+.my-review li.unanswered .my-review-mark { background: var(--line); color: var(--ink-3); }
+.my-review-mark svg { width: 15px; height: 15px; }
+@media (max-width: 640px) { .review-bar { display: none; } }

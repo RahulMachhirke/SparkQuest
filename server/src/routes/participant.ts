@@ -92,7 +92,8 @@ export async function participantRoutes(api: FastifyInstance, ctx: Ctx) {
     // Only marks the entry; nothing of the round's content is sent before it starts.
     const round = await getRound(ctx.sql, req.params.key);
     const entry = await getEntry(ctx.sql, round.id, u.teamId);
-    if (!entry || entry.status === 'disqualified') throw forbidden('Your team is not entered in this round');
+    if (!entry) throw forbidden('Your team is not entered in this round');
+    if (entry.status === 'disqualified') throw forbidden('The host removed your team from this round. Talk to the organisers if this is a mistake.');
     const now = await ctx.sql`update round_entries set lobby_at = ${ctx.clock.now()} where round_id = ${round.id} and team_id = ${u.teamId} and lobby_at is null returning 1`;
     if (now.length) await ctx.bus.publish(ctx.sql, 'staff');
     return { joined: true };

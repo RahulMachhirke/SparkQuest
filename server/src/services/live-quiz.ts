@@ -282,6 +282,56 @@ async function liveState(ctx: Ctx, round: Round, teamId: string | null) {
     teamCount: teams.length,
     joined: teams.filter((t) => t.status !== 'eligible').length,
     answered: here.length,
+    // At the end each team sees its own answers next to the right ones.
+    review: teamId && phase === 'finished' ? questions.map((x, i) => {
+      const a = rows.find((r) => r.team_id === teamId && r.question_id === x.id && r.locked);
+      const m = markLive([keyOf(x)], answers.get(teamId) ?? new Map()).breakdown[x.id]!;
+      return { index: i, prompt: x.prompt as string, type: x.type as string, options: x.options as string[], correct: x.correct as number[], selected: (a?.selected as number[] | undefined) ?? null, outcome: m.outcome, points: m.points };
+    }) : null,
+  };
+}
+
+/**
+ * Every closed question with its answer, how each team answered, and the standings: for the
+ * admin's answer review and the Excel report.
+ */
+export async function liveReview(db: Db, round: Round) {
+  const [live] = await db`select phase, question_index from quiz_live where round_id = ${round.id}`;
+  const closed = live ? live.question_index + (live.phase === 'question' ? 0 : 1) : 0;
+  const questions = (await activeQuestions(db, round)).slice(0, closed);
+  const rows = await db`select * from quiz_answers where round_id = ${round.id}`;
+  const teams = await entered(db, round);
+  const answers = answersByTeam(rows);
+  const standings = rankAll(teams, questions, answers);
+  const order = new Map(standings.map((s, i) => [s.teamId, i]));
+  const ranked = [...teams].sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+  return {
+    finished: live?.phase === 'finished',
+    total: (await activeQuestions(db, round)).length,
+    standings: standings.map((s) => ({ ...s, adjustment: Math.round((s.score - s.earned) * 100) / 100 })),
+    questions: questions.map((q, i) => {
+      const perTeam = ranked.map((t) => {
+        const a = answers.get(t.id)?.get(q.id);
+        const m = markLive([keyOf(q)], answers.get(t.id) ?? new Map()).breakdown[q.id]!;
+        return { teamId: t.id as string, code: t.code as string, name: t.name as string, avatar: (t.avatar ?? null) as string | null, selected: a?.selected ?? null, outcome: m.outcome, points: m.points, ms: a ? Math.min(Math.max(a.elapsedMs, 0), q.time_limit_sec * 1000) : null };
+      });
+      const done = perTeam.filter((p) => p.selected);
+      return {
+        index: i,
+        id: q.id as string,
+        prompt: q.prompt as string,
+        type: q.type as string,
+        options: q.options as string[],
+        correct: q.correct as number[],
+        timeLimitSec: q.time_limit_sec as number,
+        counts: (q.options as string[]).map((_, o) => done.filter((p) => p.selected!.includes(o)).length),
+        teamCount: perTeam.length,
+        answered: done.length,
+        correctCount: perTeam.filter((p) => p.outcome === 'correct').length,
+        avgMs: done.length ? Math.round(done.reduce((n, p) => n + p.ms!, 0) / done.length) : null,
+        teams: perTeam,
+      };
+    }),
   };
 }
 
