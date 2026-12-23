@@ -10,35 +10,10 @@ This file is for the next engineer or AI agent working on ANVAY. It records:
 Branch: `main`, the only long-lived branch. Last updated: 2026-12-24. The older branches `arya`, `merged`
 and `rahul` named below were combined into it and deleted; their commits are in its history.
 
-**New here? Start with [Round 1 extras](#round-1-extras-by-rahul-2026-12-22--24) and then
-[Round 1](#round-1-by-rahul-2026-12-20--24).** They are the latest work. The sections after it describe the earlier work by Arya and are kept for context.
+**New here? Start with [Round 1: Rapid Fire](#round-1-rapid-fire-rahul-2026-12-20--24).** It is the latest work.
+The sections after it describe the earlier work by Arya and are kept for context.
 
 ---
-
-### Round 1 extras by Rahul (2026-12-22 – 24)
-
-Projector screen, team logos and the Kahoot-style extras. Merged into `main` on 2026-12-24 together
-with Prabodh's judge and bug-fix commits (no conflicts); the `rahul` branch was then deleted.
-
-**Running Round 1 on the day:** laptop on HDMI, **Windows + P → Extend**, turn on **Do not disturb**.
-Admin page on the laptop, **Projector screen** window dragged to the projector, click **Click to
-turn on sound**, press **F**. Upload the real questions on the Round 1 page (the question file is
-never put in git, because it holds the answers).
-
-
-- **Projector:** on the Round 1 page, click **Projector screen**. It opens in a new window: drag it to the projector and press **F** for full screen. It has no buttons and follows the host. It shows the lobby (website address, plus teams as they open their waiting screen), the question with a big countdown and "X of Y answered", the answer with counts per option, the top 10 with up and down arrows, and a podium at the end. The answer never shows before the reveal. Admin only (`/screen/r1`, data from `GET /api/admin/rounds/:key/screen`).
-- **Team logos:** teams click their logo on the dashboard and choose from 36 icons × 8 colours. An admin can change it in **Edit team**. No uploads: the server accepts only names from `server/src/domain/avatars.ts`. Logos show on the projector, the team's quiz leaderboard, the leaderboard pages and the admin Teams list.
-- Migration `008_team_avatars.sql` adds `teams.avatar` and `round_entries.lobby_at`. **Reset round** empties the lobby.
-- **Projector sounds:** lobby music, countdown beats (faster in the last 5 s), a gong when time is up, a fanfare at the answer, a whoosh for the leaderboard, a drumroll and cheer at the podium. Made in the browser (`web/src/lib/stage-sound.ts`), no music files. Browsers need one click first, so the projector shows **Click to turn on sound**, plus a mute button.
-- **QR code** in the lobby for the sign-in page, drawn in the browser with the `qrcode` package (nothing is sent to an outside service).
-- **Answer review** on the admin round page after the quiz: each question with its answer, how many got it right, and every team's answer and time. Each team sees **Your answers** under its final place. Not shown on the projector.
-- **Download results:** an Excel file (`GET /api/admin/rounds/:key/live/report`) with Standings, Answers and Questions sheets. Written by `server/src/lib/xlsx.ts`, so no extra package is needed.
-- **Lobby panel** on the admin round page, with **Remove** and **Add back** for each team. Removing marks the team's round entry as disqualified: its phone says the host removed it, and it leaves the round's leaderboard. Nothing is deleted.
-- **Auto-play** switch next to the host's Next button (off by default). When on, the answer and the top 10 each stay up 5 seconds (`AUTO_REVEAL_MS`, `AUTO_BOARD_MS` in `live-quiz.ts`), then the game moves on by itself, run by the worker's 1-second tick. Pause stops it; Next still works. Stored in `rounds.live_autoplay`; `quiz_live.phase_at` records when each screen began (migration `009_live_autoplay.sql`). Tests: `tests/integration/autoplay.test.ts`.
-- **Projector preview:** a small silent copy of the projector (`/screen/:key?preview`, in a frame) in the corner of the admin round page, with Hide / Show preview (remembered in the browser). The security headers now allow frames from the same site only (`frame-ancestors 'self'`, `X-Frame-Options: SAMEORIGIN`).
-- When the leaderboard is frozen or hidden, the projector shows "The leaderboard is frozen/hidden" instead of the top 10 and the podium (follows Prabodh's fix that hides standings from team and host screens).
-- The mouse pointer is hidden on the projector while it is still. Run the laptop in **Extend** mode (Windows + P) so the projector shows only the projector window.
-- Tests: `tests/integration/projector.test.ts`, `autoplay.test.ts`, `tests/unit/xlsx.test.ts`. After the merge on 2026-12-24: 175 passed, 17 skipped (judge tests that need Docker), typecheck and build clean. The two speed-point tests can fail when the laptop is very busy (see the Supabase note above); run on their own, they pass.
 
 ## 1. What ANVAY is
 
@@ -77,33 +52,69 @@ The original brief also asks for:
 
 ## 2. Current state
 
-### Round 1 by Rahul (2026-12-20 – 24)
+### Round 1: Rapid Fire (Rahul, 2026-12-20 – 24)
 
 Work by Rahul, with Claude Code. Scope agreed with the event team: **finish and test Round 1 only**;
-the other rounds wait. Commits `76f1402` … `b98a617`, now in `main`.
+the other rounds wait. Commits `76f1402` … `96e3a72`, merged into `main` on 2026-12-24 together with
+Prabodh's judge and bug-fix commits (no conflicts); the `rahul` branch was then deleted.
+
+Round 1 is a live hosted quiz like Kahoot: every team answers the same question at the same time on
+its phone or laptop, and a projector shows the game to the room.
+
+**Running it on the day**
+
+1. Upload the real questions on the Round 1 page. The question file is never put in git, because
+   it holds the answers; it only needs to be on the laptop that uploads it.
+2. Laptop on HDMI, **Windows + P → Extend** (not Duplicate), and turn on **Do not disturb**.
+3. On the admin Round 1 page click **Projector screen**, drag the new window to the projector, click
+   **Click to turn on sound**, press **F** for full screen. The admin page stays on the laptop.
+4. Teams scan the QR code or type the address shown on the projector, sign in and tap
+   **Rapid Fire → Wait here**. They appear on the projector as they join.
+5. **Mark ready**, **Start round**, then host with the one Next button (or turn on **Auto-play**).
 
 **What a team sees**
 
-1. Sign in with the team login → dashboard → **Rapid Fire → Wait here**.
+1. Sign in with the team login → dashboard → **Rapid Fire → Wait here**. Teams can pick a logo on
+   the dashboard (36 icons × 8 colours; no uploads).
 2. The quiz starts by itself when the admin starts it. Every team is on the same question.
 3. Each question shows for 4 s (`LEAD_MS`), then four coloured answer tiles and a shared timer open.
 4. One tap locks the answer. For "choose all that apply" questions, tick the options and press
    **Submit answer**; only the exact set is correct.
 5. After the question closes: right or wrong, points, position, then the top 5.
-6. At the end: final position and the full Round 1 leaderboard (confetti for the top 3).
+6. At the end: final position, the full Round 1 leaderboard (confetti for the top 3) and
+   **Your answers**, a list of every question with the team's answer and points.
 
 Refreshing keeps the same question and timer. Pausing freezes every timer. Teams never see the
-answer before the question closes, or the combined leaderboard.
+answer before the question closes, or the combined leaderboard. A team the host removes sees
+"The host removed your team from this round".
+
+**What the projector shows** (`/screen/r1`, admin only)
+
+- Lobby: round name, website address with a QR code, "X of 15 teams ready" and the teams' logos as
+  they join.
+- Question with a big countdown and "X of Y answered"; the answer with counts per option; the top 10
+  with up and down arrows; a podium at the end.
+- Sounds made in the browser, no music files: lobby music, countdown beats (faster in the last 5 s),
+  a gong and fanfare at the answer, a whoosh for the leaderboard, a drumroll and cheer at the podium.
+  Browsers need one click first (**Click to turn on sound**); there is a mute button.
+- No buttons once the mouse stops; the mouse pointer is hidden too. It follows the host by itself.
+- When the leaderboard is frozen or hidden, it shows "The leaderboard is frozen/hidden" instead of
+  the top 10 and the podium.
+- The answer review is **not** shown on the projector.
 
 **What the admin does**
 
 | Task | Where |
 | --- | --- |
 | Upload questions | **Rounds → Rapid Fire → Upload Excel file.** The Kahoot `.xlsx` template. Every row is checked (lengths, 5–240 s, answer numbers, repeats, Excel turning cells into dates) and nothing changes until the file has no errors. A new file replaces all questions. |
-| Run the quiz | **Mark ready**, **Start round**, then one button moves everyone on: Close question → Show leaderboard → Next question → Finish quiz. Pause, Resume and End round now work as before. |
+| Projector | **Projector screen** opens it in a new window. A small silent **preview** of it sits in the corner of the Round 1 page, with **Hide / Show preview**. |
+| Lobby | The **Lobby** panel lists the teams, with **Remove** and **Add back**. Removing takes a team out of this round only; nothing is deleted. |
+| Run the quiz | **Mark ready**, **Start round**, then one button moves everyone on: Close question → Show leaderboard → Next question → Finish quiz. A question also closes by itself when time runs out or every team has answered. Pause, Resume and End round now work as before. |
+| Auto-play | Switch next to Next, off by default. When on, the answer and the top 10 each stay up 5 s, then the game moves on by itself, to the final standings after the last question. Pause stops it; Next still works. |
+| After the quiz | **Answer review**: each question with its answer, how many got it right (the hardest is marked) and every team's answer and time. **Download results**: an Excel file with Standings, Answers and Questions sheets. |
 | Practise | **Reset round** clears all answers and scores of Round 1; questions and teams stay. Published results must be unpublished first. |
 | Scores | **Leaderboard** has a tab per round. **Edit score** adds, subtracts or replaces points with a reason; every change is logged and can be undone. **Combined** (all rounds) is for admins only. |
-| Teams | **Import Excel** (`.xlsx` or CSV, every row checked first), **Add team**, **Edit** (name, college, members), status, fee, passwords. |
+| Teams | **Import Excel** (`.xlsx` or CSV, every row checked first), **Add team**, **Edit** (name, college, members, logo), status, fee, passwords. |
 
 Sample files for both uploads are in `samples/`: `ANVAY Questions Sample.xlsx` (the Kahoot template with
 6 example questions) and `ANVAY Teams Template.xlsx` (with a **How to fill** tab).
@@ -114,12 +125,14 @@ The admin screens were simplified: every button explains itself while the cursor
 **Rules decided with the event team**
 
 - Live quiz scoring: a correct answer earns 1000 × (1 − time used ÷ time limit ÷ 2), so 1000 to
-  500; full 1000 under 0.5 s. Wrong or no answer: 0. **No streak bonus, no negative marks.**
+  500; full 1000 under 0.5 s. Wrong or no answer: 0. **No streak bonus, no negative marks, no double
+  points.**
 - Equal scores share a place.
 - Teams see **one leaderboard per round**. When the next round starts, its board replaces the old
   one; everyone starts at 0, listed in the previous round's order until they score.
 - The combined board is for admins only. Winners are decided by the admins after each round.
 - Questions will change several times before the event. The real file stays out of git.
+- Teams cannot upload images; logos come only from the built-in set.
 - The old self-paced Round 1 (`mode: rapid`) still works and can be chosen in the round settings.
 
 **Team changes**
@@ -127,6 +140,8 @@ The admin screens were simplified: every button explains itself while the cursor
 - A team verified after **Mark ready** still joins any round that has not started.
 - **Withdrawn** or **Rejected**: signed out, and gone from rounds and leaderboards, even mid-quiz.
   Scores are kept; setting the team back to **Verified** brings them back.
+- **Removed from the lobby** (round entry marked disqualified): out of this round and its
+  leaderboard only. **Add back** returns it.
 
 **Fixes found while testing**
 
@@ -140,22 +155,49 @@ The admin screens were simplified: every button explains itself while the cursor
   Before, 15 teams answering together were stamped up to about 1 s apart (up to 32 points).
 - **Screens send one request at a time** (`useResource` in `web/src/lib/live.ts`). Before, on a
   slow connection, refetches piled up and the host screen stayed on the old question.
+- Prabodh (2026-12-23): an answer and a host click at the same moment no longer deadlock; standings
+  are hidden from team and host screens while the leaderboard is frozen or hidden.
+
+**How it works inside**
+
+- Phases: question → reveal → leaderboard → … → finished, in `quiz_live`. A `step` counter makes a
+  double click move once. Live updates go out as SSE topics (`quiz`, `round`, `leaderboard`, `staff`,
+  `team:<id>`) and screens fetch again when one arrives.
+- The worker ticks every second: it closes questions whose time is up and runs Auto-play
+  (`AUTO_REVEAL_MS`, `AUTO_BOARD_MS`; `rounds.live_autoplay`, `quiz_live.phase_at`).
+- Logos are stored as `"icon:colour"` and checked by `isAvatar` on the server.
+- The QR code is drawn in the browser (`qrcode` package); nothing is sent to an outside service.
+- The Excel results file is written by `server/src/lib/xlsx.ts`, with no extra package.
+- The projector preview is the projector page in a frame (`/screen/:key?preview`: silent, no
+  buttons). The security headers allow frames from the same site only (`frame-ancestors 'self'`,
+  `X-Frame-Options: SAMEORIGIN`).
+- Migrations: `007_live_quiz.sql`, `008_team_avatars.sql` (logos, lobby), `009_live_autoplay.sql`.
 
 **Where the code is**
 
 | Part | Files |
 | --- | --- |
-| Live quiz | `server/src/services/live-quiz.ts`, `server/migrations/007_live_quiz.sql`, `domain/scoring.ts` (`livePoints`, `markLive`) |
-| Excel files | `server/src/services/question-file.ts` (questions, and sheet reading for team import) |
+| Live quiz | `server/src/services/live-quiz.ts` (also `liveReview`, `setAutoplay`), `domain/scoring.ts` (`livePoints`, `markLive`) |
+| Excel files | `server/src/services/question-file.ts` (questions, and sheet reading for team import); `server/src/lib/xlsx.ts` (results download) |
 | Per-round leaderboard | `server/src/services/round-board.ts`; combined board and `setScore` in `services/scores.ts` |
 | Team changes | `services/teams.ts` (`replaceMembers`), `enterReadyRounds` in `services/rounds.ts` |
-| Screens | `web/src/pages/LiveQuizPage.tsx`, `components/LiveQuiz.tsx`, `pages/admin/LiveHost.tsx`, `RoundControl.tsx`, `QuizAdmin.tsx`, `AdminLeaderboard.tsx`, `Teams.tsx` |
-| Tests | `tests/integration/live-quiz`, `live-timing`, `question-file`, `round-board`, `team-changes` |
+| Logos | `server/src/domain/avatars.ts`, `web/src/lib/avatars.tsx` |
+| Projector | `web/src/pages/ProjectorPage.tsx`, `web/src/lib/stage-sound.ts`; data from `GET /api/admin/rounds/:key/screen` |
+| Admin screens | `pages/admin/LiveHost.tsx` (Next, Auto-play), `LiveExtras.tsx` (Lobby, Answer review, results, preview), `RoundControl.tsx`, `QuizAdmin.tsx`, `AdminLeaderboard.tsx`, `Teams.tsx` |
+| Team screens | `web/src/pages/LiveQuizPage.tsx`, `components/LiveQuiz.tsx` |
+| Tests | `tests/integration/live-quiz`, `live-timing`, `question-file`, `round-board`, `team-changes`, `projector`, `autoplay`; `tests/unit/xlsx` |
 
-**Test results (2026-12-22)**
+**Test results**
 
-- Local Postgres: `npx vitest run` — **153 passed, 6 skipped, 0 failed**. On Windows the 9 Python
-  checks need a `python3` command; Windows installs Python as `python`, so they fail without one.
+- 2026-12-24, after merging `main`, local Postgres: **175 passed, 17 skipped** (judge tests that need
+  Docker), 0 failed; typecheck and build clean. On Windows the 9 Python checks need a `python3`
+  command; Windows installs Python as `python`, so they fail without one.
+- The two speed-point tests can fail when the laptop is very busy; run on their own, they pass.
+- Chrome checks (admin, 1920×1080 projector, up to 3 phones): lobby with QR code and logos, answer
+  hidden during the question, reveal, top 10, podium, remove and add back, answer review, Excel
+  download (read back and correct), Auto-play moving on with no clicks (top 10 after 3.9 s, next
+  question after 9.8 s), preview and Hide. 0 unexpected errors. Sound was switched on but could not
+  be heard by the check.
 - Supabase (Singapore), with the server on a laptop in India (about 55 ms per database trip):
   - The full suite before the fixes: 147 passed, 3 failed. After the fixes, the 3 files with
     those tests: 21 passed, 3 failed. All 3 check speed points. They probably fail because the
@@ -167,9 +209,14 @@ The admin screens were simplified: every button explains itself while the cursor
     leaderboard by themselves, 0 errors.
   - Slow only because of the distance: finishing the quiz took about 37 s, and screens took about
     2 s to update. Running the server next to the database should help; **not yet measured**.
-- 2026-12-22: a full game on a real phone and a laptop over home Wi-Fi worked.
-- Not tested yet: the college Wi-Fi, many phones at once, a hosted deployment, and the Round 2
-  Playwright test after these changes.
+- 2026-12-22: a full game on a real phone and a laptop over home Wi-Fi worked; the projector and
+  logos were tested by Rahul.
+- Not tested yet: the college Wi-Fi, many phones at once, a hosted deployment, Auto-play and the
+  newest features on Supabase, and the Round 2 Playwright test after these changes.
+
+**Next for Round 1:** a look inspired by the event theme "Alice in Borderland" (inspired only: no
+show logo, lettering, art, screenshots or music), shown as a mock-up first; then the real questions
+and teams, and a test on the college Wi-Fi.
 
 ### Earlier work (Arya, up to 2026-12-12)
 
