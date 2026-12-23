@@ -25,9 +25,10 @@
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
+    "test:judge": "node tools/judge-runner/test.mjs",
     "test:e2e": "playwright test",
     "simulate": "vitest run tests/simulation",
-    "judge:local": "node tools/judge-runner/runner.mjs"
+    "judge:local": "node --env-file-if-exists=.env tools/judge-runner/runner.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -51,6 +52,7 @@
     "canvas-confetti": "^1.9.4",
     "codemirror": "^6.0.2",
     "fastify": "^5.12.8",
+    "fflate": "^0.8.4",
     "lucide-react": "^1.90.0",
     "postgres": "^4.3.0",
     "qrcode": "^1.5.4",

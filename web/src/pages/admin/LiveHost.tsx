@@ -73,6 +73,9 @@ export function LiveHost({ r, onEnded }: { r: any; onEnded: () => void }) {
             {s.reveal?.explanation && <p className="small muted">{s.reveal.explanation}</p>}
           </>
         )}
+        {(s.phase === 'leaderboard' || s.phase === 'finished') && s.standingsHidden && (
+          <p className="muted">The leaderboard is {s.standingsHidden}, so the standings are not shown here or to teams. Admins can see them on the Leaderboard page.</p>
+        )}
         {(s.phase === 'leaderboard' || s.phase === 'finished') && <StandingsList rows={s.phase === 'finished' ? s.standings.map((x) => ({ ...x, moved: 0 })) : s.standings} />}
       </div>
     </section>

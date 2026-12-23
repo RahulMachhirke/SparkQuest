@@ -1,3 +1,4 @@
+import { strFromU8, unzipSync } from 'fflate';
 import readXlsxFile from 'read-excel-file/node';
 import { badRequest } from '../lib/errors.js';
 import type { QuestionInput } from './content.js';
@@ -113,9 +114,46 @@ export function parseQuestionRows(rows: Cell[][]): ParsedSheet {
   return out;
 }
 
+const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
+
+/**
+ * Excel stores 50% as the number 0.5 plus a cell format, and the library returns only the number.
+ * This puts back what the sheet shows, with the same number of decimals.
+ */
+function restorePercentages(file: Buffer, rows: Cell[][]) {
+  const parts = unzipSync(file, { filter: (f) => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|styles\.xml|worksheets\/[^/]+\.xml)$/.test(f.name) });
+  const xml = (name: string) => (parts[name] ? strFromU8(parts[name]) : '');
+  const styles = xml('xl/styles.xml');
+  const formats = new Map([['9', '0%'], ['10', '0.00%']]);
+  for (const [tag] of styles.matchAll(/<(?:\w+:)?numFmt\s[^>]*>/g)) formats.set(attr(tag, 'numFmtId') ?? '', attr(tag, 'formatCode') ?? '');
+  const cellStyles = /<(?:\w+:)?cellXfs[\s>][\s\S]*?<\/(?:\w+:)?cellXfs>/.exec(styles)?.[0] ?? '';
+  /** Decimals shown by each percentage style; undefined for every other style. */
+  const decimals = [...cellStyles.matchAll(/<(?:\w+:)?xf\s[^>]*>/g)].map(([tag]) => {
+    const shown = (formats.get(attr(tag, 'numFmtId') ?? '') ?? '').split(';')[0]!.replace(/&quot;.*?&quot;|\\./g, '');
+    return shown.includes('%') ? (/\.([0#?]+)/.exec(shown)?.[1]!.length ?? 0) : undefined;
+  });
+  if (decimals.every((d) => d === undefined)) return rows;
+
+  // The first sheet in the workbook, which is the one the library reads.
+  const first = attr(/<(?:\w+:)?sheet\s[^>]*>/.exec(xml('xl/workbook.xml'))?.[0] ?? '', 'r:id');
+  const link = [...xml('xl/_rels/workbook.xml.rels').matchAll(/<(?:\w+:)?Relationship\s[^>]*>/g)].find(([tag]) => attr(tag, 'Id') === first)?.[0] ?? '';
+  const target = attr(link, 'Target') ?? '';
+  const sheet = xml(target.startsWith('/') ? target.slice(1) : `xl/${target}`);
+  for (const [, tag] of sheet.matchAll(/<(?:\w+:)?c(\s[^>]*[^/])>/g)) {
+    const places = decimals[Number(attr(tag!, 's') ?? 0)];
+    const at = /^([A-Z]+)(\d+)$/.exec(attr(tag!, 'r') ?? '');
+    if (places === undefined || !at) continue;
+    const row = rows[Number(at[2]) - 1];
+    const col = [...at[1]!].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+    const value = row?.[col];
+    if (typeof value === 'number') row![col] = `${(value * 100).toFixed(places)}%`;
+  }
+  return rows;
+}
+
 async function readRows(file: Buffer): Promise<Cell[][]> {
   try {
-    return (await readXlsxFile(file)) as Cell[][];
+    return restorePercentages(file, (await readXlsxFile(file)) as Cell[][]);
   } catch {
     throw badRequest('This file could not be read. Save it as an Excel workbook (.xlsx) and try again.');
   }

@@ -83,7 +83,7 @@ export default function LiveQuizPage({ round }: { round: any }) {
             <strong>Question {s.index + 1} of {s.total}</strong>
           </div>
           <div className="spacer" />
-          {s.me && s.index + (s.phase === 'question' ? 0 : 1) > 0 && <span className="small muted">{ordinal(s.me.rank)} place</span>}
+          {s.me?.rank != null && s.index + (s.phase === 'question' ? 0 : 1) > 0 && <span className="small muted">{ordinal(s.me.rank)} place</span>}
           <div className="quiz-points"><span className="xs muted">Points</span><strong className="num">{s.me?.score ?? 0}</strong></div>
         </div>
         {paused && <Banner kind="warn"><strong>Paused.</strong> The timer is stopped until the host resumes.</Banner>}
@@ -94,8 +94,9 @@ export default function LiveQuizPage({ round }: { round: any }) {
         {s.phase === 'leaderboard' && (
           <section className="panel lq-board">
             <h2>Leaderboard</h2>
+            {s.standingsHidden && <HiddenStandings why={s.standingsHidden} />}
             <StandingsList rows={s.standings} me={user?.teamId ?? undefined} />
-            {s.me && !s.standings.some((r) => r.teamId === s.me!.teamId) && <StandingsList rows={[s.me]} me={s.me.teamId} />}
+            {s.me && !s.standingsHidden && !s.standings.some((r) => r.teamId === s.me!.teamId) && <StandingsList rows={[s.me]} me={s.me.teamId} />}
             <p className="small muted">The next question starts when the host is ready.</p>
           </section>
         )}
@@ -175,6 +176,10 @@ function Question({ s, clock, paused, reload }: { s: LiveState; clock: ReturnTyp
   );
 }
 
+const HiddenStandings = ({ why }: { why: 'frozen' | 'hidden' }) => (
+  <p className="muted">{why === 'frozen' ? 'The leaderboard is frozen for now.' : 'The leaderboard is hidden for now.'} Your points still count.</p>
+);
+
 function Reveal({ s }: { s: LiveState }) {
   const r = s.result!;
   return (
@@ -183,7 +188,7 @@ function Reveal({ s }: { s: LiveState }) {
         {r.outcome === 'correct' ? <Check /> : r.outcome === 'wrong' ? <X /> : <Clock />}
         <div>
           <h2>{r.outcome === 'correct' ? 'Correct!' : r.outcome === 'wrong' ? 'Wrong answer' : 'No answer in time'}</h2>
-          <p>{s.me ? `You are in ${ordinal(s.me.rank)} place.` : ''}</p>
+          <p>{s.me?.rank != null ? `You are in ${ordinal(s.me.rank)} place.` : ''}</p>
         </div>
         <div className="spacer" />
         <strong className="num">+{r.points}</strong>
@@ -207,13 +212,14 @@ function Finished({ s, me }: { s: LiveState; me?: string }) {
         <p className="eyebrow">Round {s.round.seq} complete</p>
         {s.me && (
           <>
-            <h1>You finished {ordinal(s.me.rank)}</h1>
+            <h1>{s.me.rank != null ? `You finished ${ordinal(s.me.rank)}` : 'You finished the quiz'}</h1>
             <p className="muted"><strong className="num">{s.me.score}</strong> points · {s.me.correct} of {s.total} correct</p>
           </>
         )}
       </section>
       <section className="panel lq-board">
         <h2>Round {s.round.seq} leaderboard</h2>
+        {s.standingsHidden && <HiddenStandings why={s.standingsHidden} />}
         <StandingsList rows={s.standings.map((r) => ({ ...r, moved: 0 }))} me={me} />
       </section>
       {!!s.review?.length && (

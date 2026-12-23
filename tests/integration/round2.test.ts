@@ -175,8 +175,48 @@ describe('Round 2 — Bug Hunt pipeline', () => {
     await p;
     const tokens = await h.ctx.sql`select judge_token from submission_tests where submission_id = ${r.body.id}`;
     expect(tokens.every((t) => t.judge_token)).toBe(true);
-    expect(h.judge.submitCalls).toBe(subCalls + 1);
+    expect(h.judge.submitCalls).toBe(subCalls + 2); // one batch of visible tests, one of hidden
     expect((await t2.get(`/api/submissions/${r.body.id}`)).body.verdict).toBe('accepted');
+  });
+
+  it('judge restart: only the tests it lost are sent again, and the verdict still arrives', async () => {
+    const r = await submit(t2, 'pair-sum', ref('pair-sum'));
+    const real = h.judge.getBatch.bind(h.judge);
+    const forgotten = new Set<string>();
+    let calls = 0;
+    h.judge.getBatch = async (tokens) => {
+      const res = await real(tokens);
+      if (calls++ === 0) tokens.slice(1).forEach((t) => forgotten.add(t));
+      return res.map((x) => (forgotten.has(x.token) ? { ...x, lost: true, statusId: 1 } : x));
+    };
+    try {
+      await h.drain();
+      const [job] = await h.ctx.sql`select status, last_error from eval_jobs where submission_id = ${r.body.id}`;
+      expect(job).toMatchObject({ status: 'pending', last_error: expect.stringMatching(/lost/) });
+      await h.ctx.sql`update eval_jobs set run_after = now()`;
+      await h.drain();
+    } finally {
+      h.judge.getBatch = real;
+    }
+    const tokens = await h.ctx.sql`select judge_token from submission_tests where submission_id = ${r.body.id}`;
+    expect(tokens.some((t) => forgotten.has(t.judge_token))).toBe(false);
+    expect((await t2.get(`/api/submissions/${r.body.id}`)).body.verdict).toBe('accepted');
+  });
+
+  it('never sends hidden tests in the same batch as tests the team can see', async () => {
+    const real = h.judge.submitBatch.bind(h.judge);
+    const batches: string[][] = [];
+    h.judge.submitBatch = async (reqs) => { batches.push(reqs.map((q) => q.stdin)); return real(reqs); };
+    try {
+      await submit(t2, 'pair-sum', ref('pair-sum'));
+      await h.drain();
+    } finally {
+      h.judge.submitBatch = real;
+    }
+    const rows = await h.ctx.sql`select tc.input, tc.kind from test_cases tc join problems p on p.current_version_id = tc.problem_version_id where p.slug = 'pair-sum'`;
+    const shown = new Set(rows.filter((x) => x.kind === 'sample').map((x) => x.input));
+    expect(batches).toHaveLength(2);
+    for (const b of batches) expect(new Set(b.map((i) => shown.has(i))).size).toBe(1);
   });
 
   it('submission before deadline counts even when evaluated after; late is rejected', async () => {

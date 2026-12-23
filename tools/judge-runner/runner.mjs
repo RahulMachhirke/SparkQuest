@@ -1,10 +1,14 @@
 #!/usr/bin/env node
 /**
  * ANVAY judge runner — a small, self-hosted service that speaks the subset of the Judge0 CE
- * HTTP API that ANVAY uses, and executes every test inside a throwaway Docker container:
+ * HTTP API that ANVAY uses, and executes every submission inside a throwaway Docker container:
  *
  *   --network none, --read-only root, --cap-drop ALL, no-new-privileges, unprivileged user,
  *   hard memory limit (no swap), 1 CPU, 64 processes, 8 MB output files, wall-clock kill.
+ *
+ * Tests sent in one batch with the same source and limits share one container, one after another,
+ * because starting a container costs far more than running a test. Do not mix tests whose output a
+ * team may see with hidden ones in a batch: ANVAY sends those separately.
  *
  * Why it exists: stock Judge0 1.13 needs cgroup v1, which current Linux distributions
  * (systemd 256+, cgroup v2 only) no longer provide. This runner lets the real HTTP pipeline,
@@ -21,7 +25,7 @@
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { mkdtemp, writeFile, readFile, rm, chmod } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -34,6 +38,7 @@ const VERSION = 'anvay-runner 1.0 (Judge0 CE API subset)';
 const MAX_SOURCE = 64 * 1024;
 const MAX_STDIN = 8 * 1024 * 1024;
 const MAX_OUTPUT = 4 * 1024 * 1024;
+const MAX_STDERR = 64 * 1024;
 const RESULT_TTL_MS = 60 * 60 * 1000;
 const COMPILE_TTL_MS = 15 * 60 * 1000;
 
@@ -53,23 +58,27 @@ const STATUS = {
 // ------------------------------------------------------------------------------------------
 // Docker helpers
 // ------------------------------------------------------------------------------------------
-function docker(args, { timeoutMs }) {
+function docker(args, { timeoutMs, maxOut = 65536 }) {
   return new Promise((resolve) => {
     const p = spawn(DOCKER, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
+    const chunks = [];
+    let size = 0;
     let err = '';
-    p.stdout.on('data', (d) => { if (out.length < 65536) out += d; });
+    let timedOut = false;
+    const out = () => Buffer.concat(chunks).toString('utf8');
+    p.stdout.on('data', (d) => { if (size < maxOut) { chunks.push(d); size += d.length; } });
     p.stderr.on('data', (d) => { if (err.length < 65536) err += d; });
     const name = args[args.indexOf('--name') + 1];
     const timer = setTimeout(() => {
+      timedOut = true;
       spawn(DOCKER, ['rm', '-f', name], { stdio: 'ignore' });
     }, timeoutMs);
-    p.on('close', (code) => { clearTimeout(timer); resolve({ code, out, err }); });
-    p.on('error', (e) => { clearTimeout(timer); resolve({ code: -1, out, err: String(e) }); });
+    p.on('close', (code) => { clearTimeout(timer); resolve({ code, out: out(), err, timedOut }); });
+    p.on('error', (e) => { clearTimeout(timer); resolve({ code: -1, out: out(), err: String(e), timedOut }); });
   });
 }
 
-function sandboxArgs({ name, image, memMb, mounts, cmd }) {
+function sandboxArgs({ name, image, memMb, mounts, cmd, workdir = '/box' }) {
   return [
     'run', '--rm', '--name', name,
     '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
@@ -78,17 +87,8 @@ function sandboxArgs({ name, image, memMb, mounts, cmd }) {
     '--tmpfs', '/tmp:rw,exec,nosuid,size=64m',
     '--ulimit', 'fsize=8388608:8388608', '--ulimit', 'stack=67108864:67108864',
     ...mounts.flatMap(([host, inside, mode]) => ['-v', `${host}:${inside}:${mode}`]),
-    '-w', '/box', '-e', 'HOME=/tmp', image, 'sh', '-c', cmd,
+    '-w', workdir, '-e', 'HOME=/tmp', image, 'sh', '-c', cmd,
   ];
-}
-
-async function readCapped(file) {
-  try {
-    const b = await readFile(file);
-    return b.length > MAX_OUTPUT ? b.subarray(0, MAX_OUTPUT).toString('utf8') : b.toString('utf8');
-  } catch {
-    return '';
-  }
 }
 
 // ------------------------------------------------------------------------------------------
@@ -111,10 +111,17 @@ function compile(langId, source) {
       { timeoutMs: 40000 },
     );
     if (r.code === 0) return { ok: true, dir };
-    if (r.code === 125 || r.code === -1) return { ok: false, internal: true, output: `sandbox failed to start: ${r.err.slice(0, 500)}`, dir };
+    if (r.code === 125 || r.code === -1 || r.timedOut) return { ok: false, internal: true, output: `compiler sandbox failed: ${r.err.slice(0, 500)}`, dir };
     return { ok: false, output: (r.out || r.err || `compiler exited with ${r.code}`).slice(0, 20000), dir };
   })();
   compiled.set(key, { promise, at: Date.now() });
+  // A failure of the machine says nothing about the program: forget it, so a retry compiles again.
+  const forget = () => compiled.delete(key);
+  promise.then((c) => {
+    if (!c.internal) return;
+    forget();
+    rm(c.dir, { recursive: true, force: true }).catch(() => {});
+  }, forget);
   return promise;
 }
 
@@ -132,64 +139,103 @@ setInterval(async () => {
 // ------------------------------------------------------------------------------------------
 // Execution
 // ------------------------------------------------------------------------------------------
-async function execute(sub) {
-  const lang = LANGS[sub.language_id];
-  const c = await compile(sub.language_id, sub.source);
-  if (!c.ok) return c.internal ? { status: 13, message: c.output } : { status: 6, compile_output: c.output };
+/**
+ * Runs inside the container, once per submission. After every test it kills whatever the program
+ * left running and empties the writable places, so tests cannot affect each other. Results leave
+ * through docker's stdout: the container has no writable folder on the host.
+ */
+const sandboxScript = ({ count, limitSec, run, mark }) => `
+oom() { while read -r k v; do [ "$k" = oom_kill ] && echo "$v"; done 2>/dev/null < /sys/fs/cgroup/memory.events; }
+i=0
+while [ $i -lt ${count} ]; do
+  k0=$(oom); s=$(date +%s%N)
+  timeout -s KILL ${limitSec}s ${run} < /in/$i > /tmp/.out 2> /tmp/.err
+  c=$?
+  kill -9 -1 2>/dev/null
+  e=$(date +%s%N); k1=$(oom)
+  m=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0)
+  o=; [ -f /tmp/.out ] && o=1
+  echo "${mark} $i $c $(( (e - s) / 1000000 )) $m $(( \${k1:-0} - \${k0:-0} ))"
+  if [ -n "$o" ]; then head -c ${MAX_OUTPUT} /tmp/.out | base64 -w0; fi; echo
+  if [ -f /tmp/.err ]; then head -c ${MAX_STDERR} /tmp/.err | base64 -w0; fi; echo
+  rm -rf /tmp/* /tmp/.[!.]* /dev/shm/* 2>/dev/null
+  i=$((i + 1))
+done`;
 
-  const limitSec = Math.min(Math.max(Number(sub.cpu_time_limit) || 2, 0.5), 15);
-  const memKb = Math.min(Math.max(Number(sub.memory_limit) || 262144, 32768), 1048576);
-  const memMb = Math.ceil(memKb / 1024);
-  const boxMem = lang.jvm ? memMb + 128 : memMb + 16; // the JVM and the shell need headroom
-  const run = lang.run.replace('__XMX__', String(Math.max(64, Math.floor(memMb * 0.85))));
-  const io = await mkdtemp(path.join(tmpdir(), 'anvay-io-'));
-  try {
-    await chmod(io, 0o777);
-    await writeFile(path.join(io, 'stdin'), sub.stdin ?? '', { mode: 0o644 });
-    // The program's stdout/stderr go to files; only the shell's own report reaches docker's stdout.
-    const cmd = [
-      's=$(date +%s%N)',
-      `timeout -s KILL ${limitSec}s ${run} < /box/stdin > /box/stdout 2> /box/stderr`,
-      'c=$?',
-      'e=$(date +%s%N)',
-      'm=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0)',
-      'echo "ANVAY_META $c $(( (e - s) / 1000000 )) $m"',
-    ].join('; ');
-    const r = await docker(
-      sandboxArgs({ name: `anvay-r-${randomUUID()}`, image: lang.image, memMb: boxMem, mounts: [[c.dir, '/prog', 'ro'], [io, '/box', 'rw']], cmd }),
-      { timeoutMs: limitSec * 1000 + 15000 },
-    );
-    const meta = /ANVAY_META (\d+) (\d+) (\d+)/.exec(r.out);
-    const stdout = await readCapped(path.join(io, 'stdout'));
-    const stderr = await readCapped(path.join(io, 'stderr'));
-    if (!meta) {
-      // The whole container was killed (memory limit hit by the shell itself) or failed to start.
-      if (r.code === 137) return { status: 12, stdout, stderr, memory: memKb, time: null, message: 'Killed: memory limit' };
-      return { status: 13, message: `sandbox error (exit ${r.code}): ${r.err.slice(0, 500)}` };
-    }
-    const code = Number(meta[1]);
-    const timeMs = Number(meta[2]);
-    const peakKb = Math.round(Number(meta[3]) / 1024);
-    const base = { stdout, stderr, time: (timeMs / 1000).toFixed(3), memory: peakKb };
-    if (code === 0) {
-      if (sub.expected_output != null) {
-        const norm = (s) => s.replace(/\r\n/g, '\n').split('\n').map((l) => l.trimEnd()).join('\n').trimEnd();
-        return { ...base, status: norm(stdout) === norm(sub.expected_output) ? 3 : 4 };
-      }
-      return { ...base, status: 3 };
-    }
-    if (code === 137 && timeMs >= limitSec * 1000 * 0.95) return { ...base, status: 5, message: 'Time limit exceeded' };
-    if (code === 137) return { ...base, status: 12, memory: Math.max(peakKb, peakKb >= memKb * 0.9 ? memKb : peakKb), message: 'Killed (SIGKILL), most likely the memory limit' };
-    if (code === 139) return { ...base, status: 7, message: 'Segmentation fault' };
-    if (code === 136) return { ...base, status: 9, message: 'Floating point exception' };
-    if (code === 134) return { ...base, status: 10, message: 'Aborted' };
-    if (code === 153) return { ...base, status: 8, message: 'Output limit exceeded' };
-    return { ...base, status: 11, message: `Exited with error status ${code}` };
-  } catch (e) {
-    return { status: 13, message: `runner error: ${e?.message ?? e}` };
-  } finally {
-    rm(io, { recursive: true, force: true }).catch(() => {});
+/** Run every test of one submission in one container. Calls `report(i, result)` for each. */
+async function executeGroup(group, report) {
+  const { language_id, source } = group[0];
+  const lang = LANGS[language_id];
+  const c = await compile(language_id, source);
+  if (!c.ok) {
+    const res = c.internal ? { status: 13, message: c.output } : { status: 6, compile_output: c.output };
+    group.forEach((_, i) => report(i, res));
+    return;
   }
+  const limitSec = Math.min(Math.max(Number(group[0].cpu_time_limit) || 2, 0.5), 15);
+  const memKb = Math.min(Math.max(Number(group[0].memory_limit) || 262144, 32768), 1048576);
+  const memMb = Math.ceil(memKb / 1024);
+  const boxMem = memMb + (lang.jvm ? 144 : 32); // the JVM, the shell and captured output need headroom
+  const run = lang.run.replace('__XMX__', String(Math.max(64, Math.floor(memMb * 0.85))));
+
+  // Normally one pass. If a program takes the whole container down, the tests after it get a new one.
+  for (let first = 0; first < group.length; ) {
+    const tests = group.slice(first);
+    const io = await mkdtemp(path.join(tmpdir(), 'anvay-io-'));
+    let r;
+    const mark = `ANVAY-${randomUUID()}`;
+    try {
+      await chmod(io, 0o755);
+      await Promise.all(tests.map((t, i) => writeFile(path.join(io, String(i)), t.stdin ?? '', { mode: 0o644 })));
+      r = await docker(
+        sandboxArgs({ name: `anvay-r-${randomUUID()}`, image: lang.image, memMb: boxMem, workdir: '/tmp', mounts: [[c.dir, '/prog', 'ro'], [io, '/in', 'ro']], cmd: sandboxScript({ count: tests.length, limitSec, run, mark }) }),
+        { timeoutMs: tests.length * (limitSec * 1000 + 1000) + 15000, maxOut: tests.length * 2 * MAX_OUTPUT },
+      );
+    } finally {
+      rm(io, { recursive: true, force: true }).catch(() => {});
+    }
+    const lines = r.out.split('\n');
+    let done = 0;
+    let lastPeak = 0;
+    for (let at = lines.findIndex((l) => l.startsWith(mark)); at >= 0 && done < tests.length; ) {
+      const [, i, code, ms, peak, ooms] = lines[at].split(' ').map(Number);
+      if (i !== done || lines.length < at + 4) break; // cut off: treated as not finished
+      const text = (l) => Buffer.from(l ?? '', 'base64').toString('utf8');
+      report(first + i, verdict({ code, timeMs: ms, peakKb: Math.round(peak / 1024), grew: peak > lastPeak, oom: ooms > 0, limitSec, memKb, stdout: text(lines[at + 1]), stderr: text(lines[at + 2]) }, group[first + i]));
+      lastPeak = peak;
+      done++;
+      at = lines.findIndex((l, n) => n > at && l.startsWith(mark));
+    }
+    if (done === tests.length) return;
+    if (r.code === 137 && !r.timedOut) {
+      report(first + done, { status: 12, memory: memKb, time: null, message: 'Killed: memory limit' });
+      first += done + 1;
+      continue;
+    }
+    const message = r.timedOut ? 'sandbox did not finish in time' : `sandbox error (exit ${r.code}): ${r.err.slice(0, 500)}`;
+    for (let i = first + done; i < group.length; i++) report(i, { status: 13, message });
+    return;
+  }
+}
+
+function verdict({ code, timeMs, peakKb, grew, oom, limitSec, memKb, stdout, stderr }, sub) {
+  // The peak covers the container so far. A failure is only blamed on memory if this test raised it.
+  const base = { stdout, stderr, time: (timeMs / 1000).toFixed(3), memory: code === 0 || grew ? peakKb : null };
+  if (code === 0) {
+    if (sub.expected_output != null) {
+      const norm = (s) => s.replace(/\r\n/g, '\n').split('\n').map((l) => l.trimEnd()).join('\n').trimEnd();
+      return { ...base, status: norm(stdout) === norm(sub.expected_output) ? 3 : 4 };
+    }
+    return { ...base, status: 3 };
+  }
+  if (oom) return { ...base, status: 12, memory: Math.max(peakKb, memKb), message: 'Killed: memory limit' };
+  if (code === 137 && timeMs >= limitSec * 1000 * 0.95) return { ...base, status: 5, message: 'Time limit exceeded' };
+  if (code === 137) return { ...base, status: 12, message: 'Killed (SIGKILL)' };
+  if (code === 139) return { ...base, status: 7, message: 'Segmentation fault' };
+  if (code === 136) return { ...base, status: 9, message: 'Floating point exception' };
+  if (code === 134) return { ...base, status: 10, message: 'Aborted' };
+  if (code === 153) return { ...base, status: 8, message: 'Output limit exceeded' };
+  return { ...base, status: 11, message: `Exited with error status ${code}` };
 }
 
 // ------------------------------------------------------------------------------------------
@@ -199,31 +245,38 @@ const subs = new Map(); // token -> submission state
 const queue = [];
 let working = 0;
 
-function enqueue(payload) {
-  const token = randomUUID();
-  const s = { token, ...payload, status: 1, result: null, done: 0, waiters: [] };
-  subs.set(token, s);
-  queue.push(s);
+/** Queue tests; those with the same program and limits become one job. Returns them in order. */
+function enqueue(payloads) {
+  const groups = new Map();
+  const added = payloads.map((payload) => {
+    const s = { token: randomUUID(), ...payload, status: 1, result: null, done: 0, waiters: [] };
+    subs.set(s.token, s);
+    const key = JSON.stringify([s.language_id, s.cpu_time_limit, s.memory_limit, s.source]);
+    groups.set(key, [...(groups.get(key) ?? []), s]);
+    return s;
+  });
+  queue.push(...groups.values());
   pump();
-  return s;
+  return added;
+}
+
+function finish(s, result) {
+  if (s.done) return;
+  s.result = result;
+  s.status = result.status;
+  s.done = Date.now();
+  delete s.source; delete s.stdin; delete s.expected_output;
+  for (const w of s.waiters.splice(0)) w();
 }
 
 function pump() {
   while (working < CONCURRENCY && queue.length) {
-    const s = queue.shift();
+    const group = queue.shift();
     working++;
-    s.status = 2;
-    execute(s)
-      .then((res) => { s.result = res; })
-      .catch((e) => { s.result = { status: 13, message: String(e) }; })
-      .finally(() => {
-        s.status = s.result.status;
-        s.done = Date.now();
-        delete s.source; delete s.stdin; delete s.expected_output;
-        working--;
-        for (const w of s.waiters.splice(0)) w();
-        pump();
-      });
+    for (const s of group) s.status = 2;
+    executeGroup([...group], (i, res) => finish(group[i], res))
+      .catch((e) => { for (const s of group) finish(s, { status: 13, message: `runner error: ${e?.message ?? e}` }); })
+      .finally(() => { working--; pump(); });
   }
 }
 
@@ -305,7 +358,9 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req);
       const list = Array.isArray(b?.submissions) ? b.submissions : null;
       if (!list || list.length === 0 || list.length > 50) return send(res, 422, { error: 'submissions must be an array of 1..50 items' });
-      return send(res, 201, list.map((p) => { const v = validate(p, base64); return typeof v === 'string' ? { error: v } : { token: enqueue(v).token }; }));
+      const checked = list.map((p) => validate(p, base64));
+      const added = enqueue(checked.filter((v) => typeof v !== 'string'));
+      return send(res, 201, checked.map((v) => (typeof v === 'string' ? { error: v } : { token: added.shift().token })));
     }
     if (url.pathname === '/submissions/batch' && req.method === 'GET') {
       const tokens = (url.searchParams.get('tokens') ?? '').split(',').filter(Boolean).slice(0, 100);
@@ -314,7 +369,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/submissions' && req.method === 'POST') {
       const v = validate(await body(req), base64);
       if (typeof v === 'string') return send(res, 422, { error: v });
-      const s = enqueue(v);
+      const [s] = enqueue([v]);
       if (url.searchParams.get('wait') === 'true') {
         await new Promise((r) => (s.done ? r() : s.waiters.push(r)));
         return send(res, 201, view(s, base64, fields));

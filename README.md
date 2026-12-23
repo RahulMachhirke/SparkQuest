@@ -26,9 +26,8 @@ It covers:
 | Admin console (rounds, submissions, leaderboard with audited adjustments, settings) | Done |
 | Rounds 3, 4, 5 and the tie-break Algorithm Sprint | Server side done; participant UI in progress |
 
-This branch merges two earlier lines of work: the `arya` platform (base, auth, Round 2, style) and
-the `main` app (Round 1, leaderboard ideas). The `main` app is kept unchanged under
-[`legacy/main-app`](legacy/README.md) for reference; nothing there is built or run.
+`main` is the only long-lived branch and holds all the work. The first browser-only app was removed
+on 2026-12-23; it is still in the git history (commit `517547a`).
 
 **Picking up this work (human or AI)? Read [HANDOFF.md](HANDOFF.md) first.** It covers context, what is left, and rules that must not be broken.
 
@@ -50,7 +49,7 @@ UI system: [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
 **Requirements:** Node.js 22 or newer (the current LTS works), Docker, git.
 
 ```bash
-git clone -b arya https://github.com/RahulMachhirke/SparkQuest.git anvay
+git clone https://github.com/RahulMachhirke/SparkQuest.git anvay
 cd anvay
 cp .env.example .env
 ```
@@ -123,20 +122,28 @@ accepted. Every screen shows a banner while mock mode is on, and production refu
 To run real code (Python, C, C++, Java) on your machine:
 
 ```bash
-docker pull python:3.12-slim gcc:14 eclipse-temurin:21-jdk
-RUNNER_TOKEN=local-runner-token npm run judge:local    # Judge0-compatible runner on :2358
+docker pull python:3.12-slim
+docker pull gcc:14
+docker pull eclipse-temurin:21-jdk
 ```
 
-Then change these lines in `.env` and restart `npm run dev`:
+Change these lines in `.env`:
 
 ```
 JUDGE0_MODE=http
 JUDGE0_URL=http://localhost:2358
 JUDGE0_AUTH_HEADER=X-Auth-Token
 JUDGE0_AUTH_TOKEN=local-runner-token
+RUNNER_TOKEN=local-runner-token
 ```
 
-The runner executes every test in a throwaway container with:
+Then start the runner in its own terminal, and restart `npm run dev`:
+
+```bash
+npm run judge:local    # Judge0-compatible runner on :2358
+```
+
+The runner executes every submission in a throwaway container with:
 
 - no network and a read-only filesystem
 - an unprivileged user
@@ -295,7 +302,6 @@ web/src/          React app (participant pages, admin console)
 tools/judge-runner Judge0-compatible sandboxed runner
 tests/            unit, integration, simulation and e2e tests
 docs/             progress, decisions, design system, screenshots
-legacy/main-app/  the earlier `main` branch app, kept for reference (not built)
 ```
 
 ## Security notes

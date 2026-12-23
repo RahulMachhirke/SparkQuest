@@ -258,39 +258,59 @@ export async function verifyScores(db: Db) {
   return { checked, mismatches, pendingEvaluations: pending, ok: mismatches.length === 0 && pending === 0 };
 }
 
-export async function addAdjustment(ctx: Ctx, actor: Actor, input: { roundKey: string; teamId: string; points: number; kind: 'correction' | 'penalty' | 'bonus' | 'manual_evaluation'; reason: string }) {
+type AdjustmentInput = { roundKey: string; teamId: string; points: number; kind: 'correction' | 'penalty' | 'bonus' | 'manual_evaluation'; reason: string };
+
+/**
+ * Manual changes to one team's score happen one at a time, so "set to 500" always works from the
+ * latest score. The round is locked first, as everywhere else, to avoid deadlocks.
+ */
+async function lockTeamScore(tx: Tx, roundId: string, teamId: string) {
+  await tx`select 1 from rounds where id = ${roundId} for key share`;
+  const [team] = await tx`select 1 from teams where id = ${teamId} for no key update`;
+  if (!team) throw notFound('Team not found');
+}
+
+export const addAdjustment = (ctx: Ctx, actor: Actor, input: AdjustmentInput) =>
+  ctx.sql.begin(async (tx) => {
+    const round = await getRound(tx, input.roundKey);
+    await lockTeamScore(tx, round.id, input.teamId);
+    return insertAdjustment(ctx, tx, actor, round, input);
+  });
+
+async function insertAdjustment(ctx: Ctx, tx: Tx, actor: Actor, round: Round, input: AdjustmentInput) {
   if (!Number.isFinite(input.points) || input.points === 0) throw badRequest('Points must be a non-zero number');
   if (!input.reason || input.reason.trim().length < 5) throw badRequest('A reason of at least 5 characters is required');
-  return ctx.sql.begin(async (tx) => {
-    const round = await getRound(tx, input.roundKey);
-    const [team] = await tx`select id from teams where id = ${input.teamId}`;
-    if (!team) throw notFound('Team not found');
-    const [row] = await tx`
-      insert into score_adjustments (round_id, team_id, points, kind, reason, created_by)
-      values (${round.id}, ${input.teamId}, ${input.points}, ${input.kind}, ${input.reason.trim()}, ${actor.id!}) returning *`;
-    await tx`insert into score_ledger (round_id, team_id, component, old_points, new_points, cause, ref, actor_id)
-             values (${round.id}, ${input.teamId}, ${'adjustment'}, ${null}, ${input.points}, ${'adjustment: ' + input.reason.trim()}, ${row.id}, ${actor.id})`;
-    await audit(tx, actor, 'score.adjust', 'team', input.teamId, { round: round.key, points: input.points, kind: input.kind, reason: input.reason });
-    await ctx.bus.publish(tx, 'leaderboard');
-    return row;
-  });
+  const [row] = await tx`
+    insert into score_adjustments (round_id, team_id, points, kind, reason, created_by)
+    values (${round.id}, ${input.teamId}, ${input.points}, ${input.kind}, ${input.reason.trim()}, ${actor.id!}) returning *`;
+  await tx`insert into score_ledger (round_id, team_id, component, old_points, new_points, cause, ref, actor_id)
+           values (${round.id}, ${input.teamId}, ${'adjustment'}, ${null}, ${input.points}, ${'adjustment: ' + input.reason.trim()}, ${row.id}, ${actor.id})`;
+  await audit(tx, actor, 'score.adjust', 'team', input.teamId, { round: round.key, points: input.points, kind: input.kind, reason: input.reason });
+  await ctx.bus.publish(tx, 'leaderboard');
+  return row;
 }
 
 /** Replace a team's score in one round: records the difference as a correction. */
 export async function setScore(ctx: Ctx, actor: Actor, input: { roundKey: string; teamId: string; score: number; reason: string }) {
-  const rounds = await listRounds(ctx.sql);
-  const round = rounds.find((r) => r.key === input.roundKey);
-  if (!round) throw notFound('Round not found');
-  const row = (await roundRows(ctx.sql, round, rounds)).find((r) => r.teamId === input.teamId);
-  if (!row) throw badRequest('This team is not in that round');
-  const points = round2(input.score - row.score);
-  if (points === 0) throw badRequest(`The score is already ${row.score}`);
-  return addAdjustment(ctx, actor, { roundKey: input.roundKey, teamId: input.teamId, points, kind: 'correction', reason: input.reason });
+  return ctx.sql.begin(async (tx) => {
+    const { id } = await getRound(tx, input.roundKey);
+    await lockTeamScore(tx, id, input.teamId);
+    const rounds = await listRounds(tx);
+    const round = rounds.find((r) => r.key === input.roundKey)!;
+    const row = (await roundRows(tx, round, rounds)).find((r) => r.teamId === input.teamId);
+    if (!row) throw badRequest('This team is not in that round');
+    const points = round2(input.score - row.score);
+    if (points === 0) throw badRequest(`The score is already ${row.score}`);
+    return insertAdjustment(ctx, tx, actor, round, { roundKey: input.roundKey, teamId: input.teamId, points, kind: 'correction', reason: input.reason });
+  });
 }
 
 export async function voidAdjustment(ctx: Ctx, actor: Actor, id: string, reason: string) {
   if (!reason || reason.trim().length < 5) throw badRequest('A reason of at least 5 characters is required');
   return ctx.sql.begin(async (tx) => {
+    const [target] = await tx`select round_id, team_id from score_adjustments where id = ${id}`;
+    if (!target) throw notFound('Adjustment not found or already voided');
+    await lockTeamScore(tx, target.round_id, target.team_id);
     const [row] = await tx`update score_adjustments set voided_at = now(), voided_by = ${actor.id}, void_reason = ${reason} where id = ${id} and voided_at is null returning *`;
     if (!row) throw notFound('Adjustment not found or already voided');
     await tx`insert into score_ledger (round_id, team_id, component, old_points, new_points, cause, ref, actor_id)

@@ -12,7 +12,8 @@ export interface Standing {
   avatar: string | null;
   score: number;
   correct: number;
-  rank: number;
+  /** null while places are hidden from teams. */
+  rank: number | null;
   moved: number;
 }
 export interface LiveState {
@@ -34,6 +35,7 @@ export interface LiveState {
   selected: number[] | null;
   result: { outcome: 'correct' | 'wrong' | 'unanswered'; points: number } | null;
   me: Standing | null;
+  standingsHidden: 'frozen' | 'hidden' | null;
   standings: Standing[];
   teamCount: number;
   joined: number;

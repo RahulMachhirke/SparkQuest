@@ -106,7 +106,8 @@ export async function createSubmission(ctx: Ctx, actor: Actor & { id: string }, 
   });
 }
 
-const VISIBLE_KINDS = new Set(['sample', 'custom']);
+/** Tests whose input and output a team may see. */
+export const VISIBLE_KINDS = new Set(['sample', 'custom']);
 const truncate = (s: string | null, n = 4000) => (s == null ? null : s.length > n ? s.slice(0, n) + '\n… (truncated)' : s);
 
 /**

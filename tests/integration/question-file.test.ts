@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, startRound, type Client, type Harness } from '../helpers';
-import { parseQuestionRows } from '../../server/src/services/question-file';
+import { strToU8, zipSync } from 'fflate';
+import { parseQuestionFile, parseQuestionRows } from '../../server/src/services/question-file';
 
 const HEAD = [null, 'Question - 120 max length', 'Answer 1 - 75 max length', 'Answer 2 - 75 max length', 'Answer 3 - 75 max length', 'Answer 4 - 75 max length', 'Time limit', 'Correct answer(s)'];
 const sheet = (...rows: unknown[][]) => parseQuestionRows([[null, 'Quiz template'], HEAD, ...rows.map((r, i) => [i + 1, ...r])]);
@@ -42,6 +43,31 @@ describe('question sheet rules', () => {
   it('refuses a sheet without the template headings', () => {
     expect(() => parseQuestionRows([['Name', 'College'], ['a', 'b']])).toThrow(/heading row/);
   });
+});
+
+/** A minimal workbook whose cells are [value, style]. Styles: 0 plain, 1 "0%", 2 custom "0.0%", 3 text with a percent sign in quotes. */
+function workbook(rows: (string | [number, number])[][]) {
+  const M = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const cell = (v: string | [number, number], ref: string) => (typeof v === 'string' ? `<c r="${ref}" t="inlineStr"><is><t>${v}</t></is></c>` : `<c r="${ref}" s="${v[1]}"><v>${v[0]}</v></c>`);
+  const data = rows.map((r, i) => `<row r="${i + 1}">${r.map((v, j) => (v === '' ? '' : cell(v, 'ABCDEFG'[j]! + (i + 1)))).join('')}</row>`).join('');
+  return Buffer.from(zipSync(Object.fromEntries(Object.entries({
+    '[Content_Types].xml': '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>',
+    'xl/workbook.xml': `<workbook xmlns="${M}" xmlns:r="${R}"><sheets><sheet name="Quiz" sheetId="1" r:id="rId7"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId8" Type="${R}/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml': `<styleSheet xmlns="${M}"><numFmts count="2"><numFmt numFmtId="164" formatCode="0.0%"/><numFmt numFmtId="165" formatCode="0.0&quot; of %&quot;"/></numFmts><cellStyleXfs count="1"><xf numFmtId="9"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0"/><xf numFmtId="9"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>`,
+    'xl/worksheets/sheet1.xml': `<worksheet xmlns="${M}"><sheetData>${data}</sheetData></worksheet>`,
+  }).map(([k, v]) => [k, strToU8(v)]))));
+}
+
+it('reads percentages the way Excel shows them, and leaves other numbers alone', async () => {
+  const head = ['Question', 'Answer 1', 'Answer 2', 'Answer 3', 'Answer 4', 'Time limit', 'Correct answer(s)'];
+  const r = await parseQuestionFile(workbook([head,
+    ['What share is one half?', [0.5, 1], [1, 1], [0.125, 2], [1.5, 1], [20, 0], [1, 0]],
+    ['Which number is one half?', [0.5, 0], '', [0.07, 1], [0.25, 3], [20, 0], [1, 0]],
+  ]));
+  expect(r.errors).toEqual([]);
+  expect(r.questions.map((q) => q.options)).toEqual([['50%', '100%', '12.5%', '150%'], ['0.5', '7%', '0.25']]);
 });
 
 describe('uploading the sheet', () => {
