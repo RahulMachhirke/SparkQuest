@@ -7,15 +7,24 @@ This file is for the next engineer or AI agent working on ANVAY. It records:
 - what is left to do
 - the rules that must not be broken
 
-Branch: `main`, the only long-lived branch. Last updated: 2026-12-23. The older branches `arya`, `merged`
+Branch: `main`, the only long-lived branch. Last updated: 2026-12-24. The older branches `arya`, `merged`
 and `rahul` named below were combined into it and deleted; their commits are in its history.
 
-**New here? Start with [Round 1 on branch `rahul`](#round-1-on-branch-rahul-2026-12-20--22).** It is the
-latest work. The sections after it describe the earlier work by Arya and are kept for context.
+**New here? Start with [Round 1 extras](#round-1-extras-by-rahul-2026-12-22--24) and then
+[Round 1](#round-1-by-rahul-2026-12-20--24).** They are the latest work. The sections after it describe the earlier work by Arya and are kept for context.
 
 ---
 
-### Projector screen and team logos (2026-12-22)
+### Round 1 extras by Rahul (2026-12-22 – 24)
+
+Projector screen, team logos and the Kahoot-style extras. Merged into `main` on 2026-12-24 together
+with Prabodh's judge and bug-fix commits (no conflicts); the `rahul` branch was then deleted.
+
+**Running Round 1 on the day:** laptop on HDMI, **Windows + P → Extend**, turn on **Do not disturb**.
+Admin page on the laptop, **Projector screen** window dragged to the projector, click **Click to
+turn on sound**, press **F**. Upload the real questions on the Round 1 page (the question file is
+never put in git, because it holds the answers).
+
 
 - **Projector:** on the Round 1 page, click **Projector screen**. It opens in a new window: drag it to the projector and press **F** for full screen. It has no buttons and follows the host. It shows the lobby (website address, plus teams as they open their waiting screen), the question with a big countdown and "X of Y answered", the answer with counts per option, the top 10 with up and down arrows, and a podium at the end. The answer never shows before the reveal. Admin only (`/screen/r1`, data from `GET /api/admin/rounds/:key/screen`).
 - **Team logos:** teams click their logo on the dashboard and choose from 36 icons × 8 colours. An admin can change it in **Edit team**. No uploads: the server accepts only names from `server/src/domain/avatars.ts`. Logos show on the projector, the team's quiz leaderboard, the leaderboard pages and the admin Teams list.
@@ -27,8 +36,9 @@ latest work. The sections after it describe the earlier work by Arya and are kep
 - **Lobby panel** on the admin round page, with **Remove** and **Add back** for each team. Removing marks the team's round entry as disqualified: its phone says the host removed it, and it leaves the round's leaderboard. Nothing is deleted.
 - **Auto-play** switch next to the host's Next button (off by default). When on, the answer and the top 10 each stay up 5 seconds (`AUTO_REVEAL_MS`, `AUTO_BOARD_MS` in `live-quiz.ts`), then the game moves on by itself, run by the worker's 1-second tick. Pause stops it; Next still works. Stored in `rounds.live_autoplay`; `quiz_live.phase_at` records when each screen began (migration `009_live_autoplay.sql`). Tests: `tests/integration/autoplay.test.ts`.
 - **Projector preview:** a small silent copy of the projector (`/screen/:key?preview`, in a frame) in the corner of the admin round page, with Hide / Show preview (remembered in the browser). The security headers now allow frames from the same site only (`frame-ancestors 'self'`, `X-Frame-Options: SAMEORIGIN`).
+- When the leaderboard is frozen or hidden, the projector shows "The leaderboard is frozen/hidden" instead of the top 10 and the podium (follows Prabodh's fix that hides standings from team and host screens).
 - The mouse pointer is hidden on the projector while it is still. Run the laptop in **Extend** mode (Windows + P) so the projector shows only the projector window.
-- Tests: `tests/integration/projector.test.ts`. All tests pass locally. The two speed-point tests can fail when the laptop is very busy (see the Supabase note above); run on their own, they pass.
+- Tests: `tests/integration/projector.test.ts`, `autoplay.test.ts`, `tests/unit/xlsx.test.ts`. After the merge on 2026-12-24: 175 passed, 17 skipped (judge tests that need Docker), typecheck and build clean. The two speed-point tests can fail when the laptop is very busy (see the Supabase note above); run on their own, they pass.
 
 ## 1. What ANVAY is
 
@@ -67,10 +77,10 @@ The original brief also asks for:
 
 ## 2. Current state
 
-### Round 1 on branch `rahul` (2026-12-20 – 22)
+### Round 1 by Rahul (2026-12-20 – 24)
 
 Work by Rahul, with Claude Code. Scope agreed with the event team: **finish and test Round 1 only**;
-the other rounds wait. Commits `76f1402` … `2d366c2`.
+the other rounds wait. Commits `76f1402` … `b98a617`, now in `main`.
 
 **What a team sees**
 

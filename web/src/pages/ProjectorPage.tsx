@@ -87,6 +87,8 @@ export default function ProjectorPage() {
   let body;
   if (!data) body = error ? <ErrorState error={error} onRetry={reload} /> : <Loading />;
   else if (lobby || !s) body = <Lobby d={data} />;
+  else if ((s.phase === 'finished' || s.phase === 'leaderboard') && s.standingsHidden)
+    body = <main className="proj-final"><h1>{s.phase === 'finished' ? 'Quiz over' : `Question ${s.index + 1} of ${s.total}`}</h1><p className="proj-kicker">The leaderboard is {s.standingsHidden}. Results will be announced.</p></main>;
   else if (s.phase === 'finished') body = <Podium s={s} cheerAt={cheerAt} />;
   else if (s.phase === 'leaderboard') body = <Board s={s} />;
   else body = <QuestionView s={s} clock={clock} />;
@@ -203,7 +205,7 @@ function Podium({ s, cheerAt }: { s: LiveState; cheerAt: number }) {
       <h1>Final standings</h1>
       <div className="proj-podium">
         {order.map((r) => (
-          <div key={r.teamId} className={`step p${Math.min(r.rank, 3)}`}>
+          <div key={r.teamId} className={`step p${Math.min(r.rank ?? 3, 3)}`}>
             <TeamAvatar avatar={r.avatar} name={r.name} size={r.rank === 1 ? 96 : 76} />
             <strong className="proj-name">{r.name}</strong>
             <span className="num">{r.score}</span>
